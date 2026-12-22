@@ -8,7 +8,7 @@ import time
 from .dragon import INK, RESET, color, draw, pick
 from .keys import END, read_key
 from .repo import SCOPES
-from .report import CONTACT, NOTE, OVERALL, RISKS, SITE, clean, gaps, mark, receipt
+from .report import CONTACT, INSTALL, NOTE, OVERALL, RISKS, SITE, clean, gaps, install_hint, mark, receipt
 
 ORANGE, YELLOW, DIM, GREEN, RED = (240, 130, 20), (255, 214, 64), (140, 140, 140), (90, 190, 130), (235, 110, 95)
 FRAME = 1 / 15
@@ -67,9 +67,10 @@ def card(out, style, title, tag, facts, tone=ORANGE, step=None):
         for text in (title, *textwrap.wrap(tag, room)):
             out.write(row((text[:room], YELLOW if text is title else ORANGE, True)))
     out.write(row())
+    column = max(8, *(len(label) + 2 for label, *_ in facts))
     for label, text, *tint in facts:
-        for n, part in enumerate(textwrap.wrap(clean(text), room - 8) or [""]):
-            out.write(row((f"{label if not n else '':8}", DIM, False), (part, tint[0] if tint else None, False)))
+        for n, part in enumerate(textwrap.wrap(clean(text), max(12, room - column)) or [""]):
+            out.write(row((f"{label if not n else '':{column}}", DIM, False), (part, tint[0] if tint else None, False)))
     out.write(style(corner[2] + line * (width - 2) + corner[3], tone) + "\n")
 
 
@@ -171,6 +172,12 @@ def ask_dependencies(files, stdin, out, style):
           ("Gets", "Public vulnerability data from osv-vulnerabilities.storage.googleapis.com. It can be hundreds of MB, and stays in "
                    "OSV-Scanner's cache. That server sees which package ecosystems you use, but no code or package names.")])
     return ask("yn", stdin, out, style) == "y"
+
+
+def tell_missing(tools, out, style):
+    """Say which optional checks can't be offered. This only informs, because Dragonscan never installs anything."""
+    card(out, style, "Not available on this computer", "", [(tool, why) for tool, why in tools]
+         + [("Get them", f"Dragonscan doesn't install anything itself. See {INSTALL}")], tone=DIM)
 
 
 def ask_tests(root, command, stdin, out, style):
@@ -276,6 +283,7 @@ def as_color(s, style, columns):
         for x in s["risks"]:
             out.append(f"  {style(f'{x.status:7}', {'found': RED, 'clear': GREEN}.get(x.status, DIM), True)}  {x.name}  {style(clean(x.evidence), DIM)}")
             out += [style(f"             {clean(d)}", DIM) for d in x.details]
+        out += [style(f"  {x}", YELLOW) for x in [install_hint(s)] if x]
     end = [*(style(x, YELLOW, True) for x in [gaps(s)] if x), CONTACT, style(SITE, ORANGE, True)]
     out += ["", style("Ask the team (a scan can't see these)", ORANGE, True), *(f"  - {q}" for q in s["not_visible"])]
     return "\n".join([*out, "", receipt(s), style(NOTE, DIM), "", *end, ""])

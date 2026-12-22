@@ -11,8 +11,8 @@ import pytest
 from dragonscan import cli, risks
 from dragonscan.checks import scan
 from dragonscan.repo import Repo
-from dragonscan.report import as_html, as_json, as_text
-from dragonscan.risks import Risk, ToolFailed, dependency_risk, knowledge_risk, lockfiles, secret_risk
+from dragonscan.report import INSTALL, as_html, as_json, as_text
+from dragonscan.risks import Risk, ToolFailed, dependency_risk, knowledge_risk, lockfiles, secret_risk, skipped
 from dragonscan.ui import Style, as_color
 
 needs_gitleaks = pytest.mark.skipif(not shutil.which("gitleaks"), reason="gitleaks isn't installed")
@@ -180,6 +180,63 @@ def test_each_scanner_is_asked_about(make, scanners, monkeypatch, capsys, keys, 
     monkeypatch.setattr("sys.stderr.isatty", lambda: True, raising=False)
     assert cli.main([str(make({"uv.lock": ""})), "--plain"]) == 0
     assert scanners == expected and "Never the secret itself" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flags", [[], ["--secrets", "--dependencies"]])
+def test_report_says_what_a_missing_scanner_would_have_checked(make, capsys, flags):
+    cli.main([str(make({"uv.lock": ""})), "--yes", *flags])
+    out = capsys.readouterr().out
+    assert "[skipped] Secrets: Not checked, because gitleaks isn't installed" in out
+    assert "[skipped] Dependencies: Not checked, because osv-scanner isn't installed" in out
+    assert out.count(INSTALL) == 1 and "risk" not in out[out.index("This scan found"):].splitlines()[0]
+
+
+def test_report_says_when_an_installed_scanner_was_not_asked_for(make, scanners, capsys):
+    cli.main([str(make({"uv.lock": ""})), "--yes"])
+    out = capsys.readouterr().out
+    assert "Secrets: Not checked. Add --secrets to include it" in out and "Dependencies: Not checked. Add --dependencies" in out
+    assert INSTALL not in out
+
+
+def test_repo_without_dependency_files_is_not_told_about_osv_scanner(make, capsys):
+    cli.main([str(make({"a.py": "x"})), "--yes"])
+    out = capsys.readouterr().out
+    assert "gitleaks" in out and "osv-scanner" not in out
+
+
+def test_every_format_reports_skipped_checks(make):
+    s = scan(Repo(make({"a.py": "x"})), extras=[("x", lambda: [skipped("Secrets", "gitleaks", missing=True)])])
+    for text in (as_text(s), as_html(s), as_color(s, Style(io.StringIO()), 100)):
+        assert "gitleaks isn&#x27;t installed" in text or "gitleaks isn't installed" in text
+        assert INSTALL in text
+    assert json.loads(as_json(s))["risks"][-1]["status"] == "skipped" and before_score(s)
+
+
+def before_score(s):
+    """Skipping a check never changes the score or counts as a risk."""
+    return "risk." not in as_text(s) and all(a["score"] is None or a["score"] >= 0 for a in s["areas"].values())
+
+
+def test_interactive_scan_says_what_it_cannot_offer(make, monkeypatch, capsys):
+    class Input(io.StringIO):
+        def isatty(self):
+            return True
+    monkeypatch.setattr("sys.stdin", Input("yann"))
+    monkeypatch.setattr("sys.stderr.isatty", lambda: True, raising=False)
+    monkeypatch.setattr(cli, "gh_installed", lambda: False)
+    assert cli.main([str(make({"uv.lock": ""})), "--plain"]) == 0
+    err = " ".join(capsys.readouterr().err.replace("|", " ").replace("│", " ").split())
+    assert "gitleaks" in err and "osv-scanner" in err and INSTALL in err and "doesn't install" in err
+
+
+def test_declining_is_reported_as_your_choice(make, scanners, monkeypatch, capsys):
+    class Input(io.StringIO):
+        def isatty(self):
+            return True
+    monkeypatch.setattr("sys.stdin", Input("yann"))
+    monkeypatch.setattr("sys.stderr.isatty", lambda: True, raising=False)
+    cli.main([str(make({"uv.lock": ""})), "--plain"])
+    assert capsys.readouterr().out.count("Not checked, because you skipped it") == 2
 
 
 def test_missing_scanner_is_skipped_with_a_reason(make, capsys):

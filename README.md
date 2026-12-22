@@ -71,7 +71,8 @@ Dragonscan asks about these separately, and `--yes` never includes them.
 Reports list these separately, and they never change the score:
 
 - **Knowledge**: files that change often but that only one person has changed lately. It comes from git history.
-- **Secrets** and **Dependencies**, if you allowed them.
+- **Secrets** and **Dependencies**, if you allowed them. If one didn't run, the report says why, so a missing tool
+  never looks like a clean result.
 
 ## Talk to us
 

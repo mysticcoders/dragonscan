@@ -22,9 +22,16 @@ FOUND = 9  # our own exit code, because Gitleaks uses 1 for errors too
 @dataclass
 class Risk:
     name: str
-    status: str  # "found", "clear" or "unknown"
+    status: str  # "found", "clear", "unknown" or "skipped"
     evidence: str
     details: list = field(default_factory=list)
+
+
+def skipped(name, tool, missing=False, declined=False):
+    """A note that a check didn't run and why, so that silence isn't mistaken for a clean result."""
+    if missing:
+        return Risk(name, "skipped", f"Not checked, because {tool} isn't installed")
+    return Risk(name, "skipped", "Not checked, because you skipped it" if declined else f"Not checked. Add --{name.lower()} to include it")
 
 
 class ToolFailed(Exception):

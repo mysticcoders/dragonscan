@@ -8,8 +8,8 @@ from .checks import scan
 from .extras import TEST_MINUTES, gh_installed, github_checks, github_name, suggest_tests, test_run_checks
 from .repo import SCOPES, GitFailed, NotARepo, Repo
 from .report import as_html, as_json, as_text, clean
-from .risks import dependency_risk, installed, lockfiles, secret_risk
-from .ui import TOOLS, Declined, Show, Style, as_color, ask_dependencies, ask_github, ask_scopes, ask_secrets, ask_tests, ask_to_list, banner
+from .risks import dependency_risk, installed, lockfiles, secret_risk, skipped
+from .ui import TOOLS, Declined, Show, Style, as_color, ask_dependencies, ask_github, ask_scopes, ask_secrets, ask_tests, ask_to_list, banner, tell_missing
 
 
 def scope_list(value):
@@ -68,19 +68,29 @@ def main(argv=None):
 
 
 def optional_tools(a, repo, asking, err, style):
-    """(secrets, dependencies): which scanners the user approved by flag or answer. Missing ones are never installed."""
-    def decide(flag, option, tool, question):
-        if not installed(tool):
-            if flag:
-                print(f"dragonscan: skipping {option}, because {tool} isn't installed", file=err)
-            return False
-        return flag or (asking and question())
-
+    """(scanners to run, notes on the ones that won't). Each needs a flag or a yes, and missing ones are never installed."""
     files = lockfiles(repo)
     if a.dependencies and not files:
         print("dragonscan: skipping --dependencies, because I found no dependency files", file=err)
-    return (decide(a.secrets, "--secrets", "gitleaks", lambda: ask_secrets(sys.stdin, err, style)),
-            bool(files) and decide(a.dependencies, "--dependencies", "osv-scanner", lambda: ask_dependencies(files, sys.stdin, err, style)))
+    choices = [("Secrets", "gitleaks", a.secrets, "Finds leaked passwords and keys.", lambda: ask_secrets(sys.stdin, err, style))]
+    if files:
+        choices.append(("Dependencies", "osv-scanner", a.dependencies, "Finds packages with known vulnerabilities.",
+                        lambda: ask_dependencies(files, sys.stdin, err, style)))
+    missing = [c for c in choices if not installed(c[1])]
+    if asking and missing:
+        tell_missing([(tool, why) for _, tool, _, why, _ in missing], err, style)
+    run, notes = [], []
+    for choice in choices:
+        name, tool, flag, _, question = choice
+        if choice in missing:
+            if flag:
+                print(f"dragonscan: skipping --{name.lower()}, because {tool} isn't installed", file=err)
+            notes.append(skipped(name, tool, missing=True))
+        elif flag or (asking and question()):
+            run.append(tool)
+        else:
+            notes.append(skipped(name, tool, declined=asking))
+    return run, notes
 
 
 def optional_steps(a, repo, asking, err, style):
@@ -117,13 +127,15 @@ def run(a, err):
         ask_to_list(Path(a.path).resolve(), sys.stdin, err, style)
     repo = Repo(a.path, allow=())
     repo.allow(ask_scopes(repo, sys.stdin, err, style) if asking else a.allow or SCOPES)
-    secrets, dependencies = optional_tools(a, repo, asking, err, style)
+    tools, notes = optional_tools(a, repo, asking, err, style)
     name, command = optional_steps(a, repo, asking, err, style)
     extras = []
-    if secrets:
+    if "gitleaks" in tools:
         extras.append(("Looking for secrets with gitleaks", lambda: [secret_risk(repo)]))
-    if dependencies:
+    if "osv-scanner" in tools:
         extras.append(("Checking dependencies with osv-scanner", lambda: [dependency_risk(repo)]))
+    if notes:
+        extras.append(("Finishing up", lambda: notes))
     if name:
         extras.append((f"Asking GitHub about {name}", lambda: github_checks(name)))
     if command:
@@ -133,8 +145,7 @@ def run(a, err):
             result = scan(repo, show.progress, extras)
     else:
         result = scan(repo, extras=extras)
-    result |= {"github": name, "ran": command,
-               "tools": [tool for tool, on in (("gitleaks", secrets), ("osv-scanner", dependencies)) if on]}
+    result |= {"github": name, "ran": command, "tools": tools}
     out = Style(sys.stdout, a.plain)
     if a.json:
         print(as_json(result))

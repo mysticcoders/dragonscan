@@ -10,6 +10,7 @@ NOTE = ("This is a point-in-time readiness check, not a security assessment. "
 RISKS = "Other risks (not part of the score)"
 OVERALL = "Overall is the weighted average of the areas below."
 SITE = "https://dragonscan.ai"
+INSTALL = "https://dragonscan.ai/#install"
 CONTACT = "Mystic Coders helps teams get their code and workflow ready for AI agents. Talk to us about your results:"
 
 
@@ -24,6 +25,12 @@ def clean(text):
 def e(text):
     """Text that's safe inside HTML, without control characters."""
     return escape(clean(text))
+
+
+def install_hint(s):
+    """How to get tools whose checks were skipped because they're missing, or "" if none were."""
+    missing = any(x.status == "skipped" and "isn't installed" in x.evidence for x in s["risks"])
+    return f"To include missing tools, see {INSTALL}" if missing else ""
 
 
 def receipt(s):
@@ -80,6 +87,7 @@ def as_text(s):
         for x in s["risks"]:
             out.append(f"  [{x.status:7}] {x.name}: {clean(x.evidence)}")
             out += [f"              - {clean(d)}" for d in x.details]
+        out += [f"  {x}" for x in [install_hint(s)] if x]
     out.append("\nAsk the team (a scan can't see these)")
     out += [f"  - {q}" for q in s["not_visible"]]
     return "\n".join([*out, "", receipt(s), NOTE, "", *filter(None, [gaps(s)]), CONTACT, SITE, ""])
@@ -124,7 +132,8 @@ def as_html(s):
         tone = {"found": "fail", "clear": "pass"}.get(x.status, "na")
         risks += (f'<div class="check"><span class="tag {tone}">{e(x.status.title())}</span><div><strong>{e(x.name)}</strong><br>'
                   f'<span class="dim">{e(x.evidence)}</span>{f"<ul class=files>{files}</ul>" if files else ""}</div></div>')
-    risks = f"<h2>{e(RISKS)}</h2>{risks}" if risks else ""
+    hint = f'<p class="dim">To include missing tools, see <a href="{INSTALL}">{INSTALL}</a></p>' if install_hint(s) else ""
+    risks = f"<h2>{e(RISKS)}</h2>{risks}{hint}" if risks else ""
     asks = "".join(f"<li>{e(q)}</li>" for q in s["not_visible"])
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>Dragonscan: {e(s["repo"])}</title><style>{CSS}</style></head><body><main><h1>Dragonscan: {e(s["repo"])}</h1>'

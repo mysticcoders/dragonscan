@@ -268,6 +268,15 @@ def test_cards_line_up(monkeypatch, color, columns):
     assert len({len(x) for x in lines}) == 1 and "●●○○" in lines[0]
 
 
+@pytest.mark.parametrize("columns", [36, 80])
+def test_long_labels_keep_cards_aligned(monkeypatch, color, columns):
+    monkeypatch.setenv("COLUMNS", str(columns))
+    out = Terminal()
+    ui.tell_missing([("osv-scanner", "Finds packages with known vulnerabilities.")], out, color)
+    lines = ANSI.sub("", out.getvalue()).strip("\n").split("\n")
+    assert len({len(x) for x in lines}) == 1 and "osv-scanner  " in "".join(lines)
+
+
 def test_cards_fall_back_to_ascii():
     class Ascii(Terminal):
         encoding = "ascii"
