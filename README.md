@@ -127,6 +127,14 @@ score above 49.
 
 The rubric is in `dragonscan/checks.py`.
 
+### Releasing
+
+1. Change the version in `pyproject.toml` in a pull request, and merge it.
+2. Publish a GitHub release tagged with that version, such as `v0.1.2`.
+
+The release workflow runs the tests, builds the package and publishes it to PyPI. It stops if the tag doesn't match the
+version or isn't on `main`.
+
 ## License
 
 [Apache-2.0](https://github.com/mysticcoders/dragonscan/blob/main/LICENSE). Copyright 2026 Mystic Coders.
