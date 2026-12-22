@@ -1,0 +1,150 @@
+"""Risks worth knowing about that aren't agent readiness, so they never change the score.
+
+Knowledge risk comes from git history. Secrets and vulnerable dependencies come from Gitleaks and OSV-Scanner, which
+run only after a separate yes, and only if they're already installed.
+"""
+import json
+import shutil
+import subprocess
+import tempfile
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .repo import SKIP, TEST, safe_env
+
+LOCKFILES = (r"(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock|poetry\.lock|uv\.lock|pdm\.lock|Pipfile\.lock|"
+             r"requirements\.txt|Cargo\.lock|go\.mod|Gemfile\.lock|composer\.lock|gradle\.lockfile|pom\.xml|packages\.lock\.json|pubspec\.lock|mix\.lock)$")
+SECONDS = 300
+FOUND = 9  # our own exit code, because Gitleaks uses 1 for errors too
+
+
+@dataclass
+class Risk:
+    name: str
+    status: str  # "found", "clear" or "unknown"
+    evidence: str
+    details: list = field(default_factory=list)
+
+
+class ToolFailed(Exception):
+    pass
+
+
+def installed(tool):
+    return shutil.which(tool) is not None
+
+
+def plural(n, one, many=None):
+    return f"{n:,} {one if n == 1 else many or one + 's'}"
+
+
+def run_tool(args, ok):
+    """Run a scanner outside the scanned repo, with git locked down, and return its JSON.
+
+    Its error text is dropped on purpose, because a secret scanner's could quote a secret.
+    """
+    try:
+        r = subprocess.run(args, cwd=tempfile.gettempdir(), env=safe_env(), stdin=subprocess.DEVNULL, capture_output=True,
+                           encoding="utf-8", errors="replace", timeout=SECONDS)
+    except subprocess.TimeoutExpired:
+        raise ToolFailed(f"{args[0]} was stopped after {SECONDS // 60} minutes") from None
+    except OSError as e:
+        raise ToolFailed(f"Could not run {args[0]}: {e.strerror}") from None
+    if r.returncode not in ok:
+        raise ToolFailed(f"{args[0]} failed with code {r.returncode}")
+    try:
+        return json.loads(r.stdout or "null")
+    except (ValueError, RecursionError):
+        raise ToolFailed(f"{args[0]} returned something that isn't JSON") from None
+
+
+def knowledge_risk(repo):
+    """Files that change often but that only one person has changed. Counts people and never names them."""
+    people = {who for who, _ in repo.touches}
+    if len(repo.messages) < 30 or not people:
+        return None
+    if len(people) == 1:
+        return Risk("Knowledge", "found", f"One person made every change in the last {len(repo.messages)} commits")
+    authors, source = defaultdict(set), set(repo.source)
+    for who, name in repo.touches:
+        if name in source:
+            authors[name].add(who)
+    top = [f for f, n in Counter({f: repo.churn[f] for f in authors}).most_common(20) if n >= 5]
+    alone = [f for f in top if len(authors[f]) == 1]
+    if not top:
+        return None
+    return Risk("Knowledge", "found" if alone else "clear",
+                f"{len(alone)} of the {len(top)} most-changed files had only one author in the last {len(repo.messages)} commits",
+                [f"{f} ({repo.churn[f]} changes)" for f in alone[:5]])
+
+
+def secret_risk(repo):
+    """Possible secrets in the whole history. Secrets stay in memory just long enough to count them once each."""
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "gitleaks.toml"  # ours, because the repo's own could switch findings off
+        config.write_text("[extend]\nuseDefault = true\n", "utf-8")
+        try:
+            found = run_tool(["gitleaks", "git", str(repo.root), "--config", str(config), "--no-banner", "--log-level", "error",
+                              "--report-format", "json", "--report-path", "-", "--exit-code", str(FOUND), "--redact=0",
+                              # Without the first two, git runs programs named in the repo's config. Without the third, a
+                              # secret in a renamed file is only reported under its old name.
+                              "--log-opts=--no-textconv --no-ext-diff --no-renames --full-history --all"], (0, FOUND))
+        except ToolFailed as e:
+            return Risk("Secrets", "unknown", str(e))
+    places, holders = defaultdict(dict), defaultdict(set)
+    for x in found or []:
+        places[x["Secret"]].setdefault(x["File"], x["RuleID"])
+        holders[x["File"]].add(x["Secret"])
+    live, unread = {}, {}
+    for f, secrets in holders.items():  # one file in memory at a time
+        text = repo.peek(f)
+        if text is None and f in repo.fileset:
+            unread |= {x: f for x in secrets}
+        elif text is not None:
+            live |= {x: f for x in secrets if x in text}
+    current, past, unsure, tests = [], [], [], []
+    for secret, spots in places.items():
+        f = live.get(secret) or unread.get(secret) or next(iter(spots))
+        only_tests = all(map(TEST.search, spots))
+        (tests if only_tests else current if secret in live else unsure if secret in unread else past).append((f, spots[f]))
+    n = len(current) + len(past) + len(unsure)
+    evidence = (f"{plural(n, 'possible secret')}: {len(current)} in the current files, {len(past)} only in history"
+                f"{f', {len(unsure)} in files too large or unusual to check' if unsure else ''}." if n
+                else f"No likely secrets found in the git history{' outside test files' if tests else ''}.")
+    if tests:
+        evidence += f" {len(tests)} more in test files, which are often fake." if n else f" {len(tests)} possible in test files, which are often fake."
+    if ".gitleaksignore" in repo.fileset:
+        evidence += " Its .gitleaksignore may hide some findings."
+    labeled = ((current, "in the current files"), (unsure, "current files not checked"), (past, "only in history"), (tests, "in a test file"))
+    return Risk("Secrets", "found" if n else "clear", evidence, [f"{f}: {rule}, {where}" for group, where in labeled for f, rule in group][:8])
+
+
+def lockfiles(repo):
+    """Tracked dependency files, skipping vendored code."""
+    return [f for f in repo.match(LOCKFILES) if not SKIP.search(f) and repo.inside(f)]
+
+
+def dependency_risk(repo):
+    """Dependencies with published vulnerabilities, matched on this machine against a downloaded copy of OSV's data."""
+    locks = lockfiles(repo)
+    args = ["osv-scanner", "scan", "source", "--offline-vulnerabilities", "--download-offline-databases", "--no-resolve",
+            "--no-call-analysis=go", "--no-call-analysis=rust", "--format", "json", "--verbosity", "error"]
+    try:
+        found = run_tool([*args, *(f"--lockfile={repo.root / f}" for f in locks)], (0, 1)) or {}
+    except ToolFailed as e:
+        return Risk("Dependencies", "unknown", str(e))
+    worst = {}
+    for result in found.get("results") or []:
+        for p in result.get("packages") or []:
+            scores = [float(g.get("max_severity") or 0) for g in p.get("groups") or []]
+            if scores:
+                key = f"{p['package']['name']} {p['package']['version']}"
+                worst[key] = max(worst.get(key, 0), *scores)
+    read = plural(len(locks), "dependency file")
+    if not worst:
+        return Risk("Dependencies", "clear", f"No known vulnerabilities found in {read}")
+    severe = sum(x >= 7 for x in worst.values())
+    listed = sorted(worst, key=worst.get, reverse=True)[:8]
+    return Risk("Dependencies", "found", f"{plural(len(worst), 'package')} with known vulnerabilities, {severe} rated high or critical, in {read}",
+                [f"{x} (severity {worst[x]:g} of 10)" if worst[x] else f"{x} (no severity given)" for x in listed])

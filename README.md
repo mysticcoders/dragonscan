@@ -1,0 +1,131 @@
+# Dragonscan
+
+Is your codebase ready for AI agents? Dragonscan scores a git repository from 0 to 100 and shows
+what it found in five areas.
+
+It reads tracked files and git history on your machine. It contacts GitHub or runs your tests only if you say
+yes to that separately. It needs nothing beyond Python 3.11+ and git.
+
+## Install
+
+To try it once, with [uv](https://docs.astral.sh/uv/):
+
+    uvx dragonscan
+
+To install it:
+
+    uv tool install dragonscan
+
+To install it and be offered the optional tools it can use, on macOS or Linux:
+
+    curl -fsSL https://dragonscan.ai/install.sh | sh
+
+If your shell can't find `dragonscan`, run `uv tool update-shell` and open a new terminal. `uv tool upgrade dragonscan`
+updates it, and `uv tool uninstall dragonscan` removes it. From a checkout, `python3 -m dragonscan` runs it without
+installing.
+
+## Use
+
+    dragonscan /path/to/repo
+    dragonscan /path/to/repo --html report.html
+    dragonscan /path/to/repo --yes --json
+    dragonscan /path/to/repo --yes --min 60     # exit 1 below 60, for CI
+
+`--no-animation` skips the dragon animation. `--plain` also turns off color, as does setting `NO_COLOR`.
+
+## It asks first
+
+Dragonscan asks before it lists your files, then asks about each kind of content separately. It shows how
+many files each one covers, and F lists them. Press one key to answer; there's no need for Enter, and nothing is
+allowed until you press Y or A.
+
+| Scope | What it reads |
+|---|---|
+| `source` | Contents of tracked source and test files |
+| `docs` | README, CONTRIBUTING, agent instructions, policies and PR templates |
+| `config` | CI workflows, Makefiles, justfiles and package manifests |
+| `history` | The last 500 commits: messages, with any names and emails in them, author names, and which files changed |
+
+Checks that need something you refused are left out of the score. Files over 1 MB and symlinks are never
+read. To answer ahead of time, use `--yes` for everything or `--allow docs,config` for part of it. With no
+terminal to ask on and neither flag, it stops without reading anything.
+
+## Optional extras
+
+Dragonscan asks about these separately, and `--yes` never includes them.
+
+- **GitHub** (`--github`): uses your [`gh`](https://cli.github.com) sign-in to look up branch protection, required
+  reviews and checks, and recent CI runs. It sends the repo and branch name and only reads.
+- **Secrets** (`--secrets`): uses [Gitleaks](https://github.com/gitleaks/gitleaks), if it's installed, to look for
+  committed passwords and keys in every tracked file and the whole history. Reports name the file and the kind of
+  secret, never the secret.
+- **Dependencies** (`--dependencies`): uses [OSV-Scanner](https://github.com/google/osv-scanner), if it's installed,
+  to find packages with published vulnerabilities. It downloads OSV's public data, which can be hundreds of MB, and
+  compares it on your machine. No code or package names are sent.
+- **Tests** (`--run-tests`): runs your test command once, for up to 10 minutes, to see whether it passes and how
+  long it takes. Its output is thrown away. This runs the repo's own code with your permissions, so use it only on repos you trust. Choose the
+  command with `--test-command "make test"`.
+
+## Other risks
+
+Reports list these separately, and they never change the score:
+
+- **Knowledge**: files that change often but that only one person has changed lately. It comes from git history.
+- **Secrets** and **Dependencies**, if you allowed them.
+
+## Talk to us
+
+Mystic Coders helps teams get their code and workflow ready for AI agents. To talk about your results, visit
+https://dragonscan.ai. Dragonscan never sends us your report, so bring it with you.
+
+## Third-party tools
+
+Dragonscan contains no third-party code and has no Python dependencies. It never downloads or installs a tool. It can
+run these open source programs, using the copy already on your machine:
+
+| Tool | License | When it runs | What leaves your machine |
+|---|---|---|---|
+| [git](https://git-scm.com) | GPL-2.0 | Always | Nothing |
+| [gh](https://github.com/cli/cli) | MIT | Only if you allow GitHub | The repo and branch name, to GitHub |
+| [Gitleaks](https://github.com/gitleaks/gitleaks) | MIT | Only if you allow the secret scan | Nothing |
+| [OSV-Scanner](https://github.com/google/osv-scanner) | Apache-2.0 | Only if you allow the dependency check | A request for public data, which shows your package ecosystems |
+
+If you allow it to run your tests, it also runs your own test command.
+
+## What it scores
+
+The overall score is the weighted average of these areas. GitHub and test results count toward the first and third, so
+compare scores only between scans that used the same extras.
+
+| Area | Weight |
+|---|---|
+| Can an agent verify its work? | 30 |
+| Code quality | 25 |
+| Delivery guardrails (GitHub, GitLab and others) | 20 |
+| Agent context | 15 |
+| AI governance | 10 |
+
+Checks that don't apply are left out of the score. A repo with source but no automated tests can't
+score above 49.
+
+## Limits
+
+- Weights and thresholds are provisional judgment. They haven't been validated against how well agents
+  perform on the scored repos.
+- Checks are heuristics on text. "CI runs tests" means a test command was found, not that it passes.
+- Hotspots use the last 500 commits, so a shallow clone skips or weakens that check.
+- Flakiness and AI spend aren't visible to a scan, and branch protection and test speed need the optional extras.
+  The report lists whatever it couldn't see as questions.
+- This is not a security assessment.
+
+## Development
+
+    uv venv && uv pip install -e ".[dev]"
+    uv run pytest -q
+    uv run ruff check .
+
+The rubric is in `dragonscan/checks.py`.
+
+## License
+
+[Apache-2.0](https://github.com/mysticcoders/dragonscan/blob/main/LICENSE). Copyright 2026 Mystic Coders.
