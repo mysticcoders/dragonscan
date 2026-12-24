@@ -206,12 +206,6 @@ def test_overall_is_the_weighted_average_of_the_areas(make):
     assert abs(after["score"] - average) <= 1
 
 
-def test_reports_hold_evidence_not_recommendations(make):
-    assert not hasattr(Check("a", "b", 1, 1, "c"), "fix")
-    s = scan(Repo(make({"a.py": "x = 1\n"})))
-    assert not any("fix" in c for c in json.loads(as_json(s))["checks"]) and "Fix first" not in as_text(s) + as_html(s)
-
-
 def test_reports_count_each_root_problem_once(make):
     s = scan(Repo(make({"a.py": "x = 1\n"})))
     short = [c for c in s["checks"] if c.ratio is not None and c.ratio < .8]

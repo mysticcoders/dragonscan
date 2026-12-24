@@ -74,10 +74,11 @@ Reports list these separately, and they never change the score:
 - **Secrets** and **Dependencies**, if you allowed them. If one didn't run, the report says why, so a missing tool
   never looks like a clean result.
 
-## Talk to us
+## Where to start
 
-Mystic Coders helps teams get their code and workflow ready for AI agents. To talk about your results, visit
-https://dragonscan.ai. Dragonscan never sends us your report, so bring it with you.
+Each report ends with up to three suggestions, for the problems that cost the most points.
+
+Want professionals to take a look? Mystic Coders can help you decide what matters and fix it: https://dragonscan.ai. Dragonscan never sends us your report, so bring it with you.
 
 ## Third-party tools
 

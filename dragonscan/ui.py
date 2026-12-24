@@ -8,7 +8,7 @@ import time
 from .dragon import INK, RESET, color, draw, pick
 from .keys import END, read_key
 from .repo import SCOPES
-from .report import CONTACT, INSTALL, NOTE, OVERALL, RISKS, SITE, clean, gaps, install_hint, mark, receipt
+from .report import CONTACT, INSTALL, NOTE, OVERALL, RISKS, SITE, START, clean, gaps, install_hint, mark, receipt
 
 ORANGE, YELLOW, DIM, GREEN, RED = (240, 130, 20), (255, 214, 64), (140, 140, 140), (90, 190, 130), (235, 110, 95)
 FRAME = 1 / 15
@@ -284,6 +284,9 @@ def as_color(s, style, columns):
             out.append(f"  {style(f'{x.status:7}', {'found': RED, 'clear': GREEN}.get(x.status, DIM), True)}  {x.name}  {style(clean(x.evidence), DIM)}")
             out += [style(f"             {clean(d)}", DIM) for d in x.details]
         out += [style(f"  {x}", YELLOW) for x in [install_hint(s)] if x]
-    end = [*(style(x, YELLOW, True) for x in [gaps(s)] if x), CONTACT, style(SITE, ORANGE, True)]
+    end = [style(x, YELLOW, True) for x in [gaps(s)] if x]
+    if s["suggestions"]:
+        end += ["", style(START, ORANGE, True), *(f"  {i}. {x['suggestion']}" for i, x in enumerate(s["suggestions"], 1)), ""]
+    end += [style(CONTACT, YELLOW), style(SITE, ORANGE, True)]
     out += ["", style("Ask the team (a scan can't see these)", ORANGE, True), *(f"  - {q}" for q in s["not_visible"])]
     return "\n".join([*out, "", receipt(s), style(NOTE, DIM), "", *end, ""])

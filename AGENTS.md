@@ -38,9 +38,10 @@ People run this on private code, so these are promises to them:
 
 ## What reports show
 
-Reports show scores and evidence, not recommendations. Good fixes depend on the team and the code, so Mystic Coders
-covers those in person. Keep fix advice out of the code and every report format. Never shade a score or evidence to
-create more gaps. Checks that fail for one shared reason get the same `root`, so they count as one gap.
+Reports show scores, evidence and up to three suggestions, then how to reach Mystic Coders for help. Every scored check
+has a one-line suggestion in `dragonscan/advice.py`. Write it for someone who isn't an engineer, and say why it matters.
+Never shade a score or evidence to create more gaps. Checks that fail for one shared reason get the same `root`, so they
+count as one gap.
 
 ## Changing the rubric
 

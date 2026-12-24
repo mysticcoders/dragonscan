@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import PurePosixPath
 
+from .advice import suggest
 from .repo import BUILD_FILES, CONTRIBUTOR_FILES, POLICY_FILES, RECIPE_FILES, SCOPES, TASK, TYPED, recipe_tool, uncomment
 from .risks import Risk, knowledge_risk
 
@@ -501,6 +502,6 @@ def scan(r, progress=lambda title: None, extras=()):
     level = ("Ready for agents, with normal review" if score >= 80 else "Workable with close supervision" if score >= 60
              else "Fix the foundations first" if score >= 40 else "Not ready")
     return {"repo": r.root.name.encode("utf-8", "replace").decode(), "score": score, "level": level, "cap": cap, "areas": areas,
-            "checks": checks, "risks": risks, "not_visible": still_unknown(checks),
+            "checks": checks, "risks": risks, "suggestions": suggest(checks, AREAS, bool(cap)), "not_visible": still_unknown(checks),
             "not_allowed": [SCOPES[s].title for s in SCOPES if r.denied(s)],
             "read": {"files": len(r.reads), "commits": r.commits_read, "skipped": len(r.unread)}, "github": None, "ran": None, "tools": []}

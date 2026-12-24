@@ -11,7 +11,8 @@ RISKS = "Other risks (not part of the score)"
 OVERALL = "Overall is the weighted average of the areas below."
 SITE = "https://dragonscan.ai"
 INSTALL = "https://dragonscan.ai/#install"
-CONTACT = "Mystic Coders helps teams get their code and workflow ready for AI agents. Talk to us about your results:"
+START = "Where to start"
+CONTACT = "Want professionals to take a look? Mystic Coders can help you decide what matters and fix it:"
 
 
 UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]")
@@ -90,7 +91,10 @@ def as_text(s):
         out += [f"  {x}" for x in [install_hint(s)] if x]
     out.append("\nAsk the team (a scan can't see these)")
     out += [f"  - {q}" for q in s["not_visible"]]
-    return "\n".join([*out, "", receipt(s), NOTE, "", *filter(None, [gaps(s)]), CONTACT, SITE, ""])
+    end = [x for x in [gaps(s)] if x]
+    if s["suggestions"]:
+        end += ["", START, *(f"  {i}. {x['suggestion']}" for i, x in enumerate(s["suggestions"], 1)), ""]
+    return "\n".join([*out, "", receipt(s), NOTE, "", *end, CONTACT, SITE, ""])
 
 
 CSS = """
@@ -126,6 +130,8 @@ def as_html(s):
                        f'<span class="dim">{e(c.evidence)}</span>{f"<ul class=files>{files}</ul>" if files else ""}</div></div>')
     cap = "<p>" + e(s["cap"]) + "</p>" if s["cap"] else ""
     contact = f'<p class="contact"><strong>{e(gaps(s))}</strong> {e(CONTACT)} <a href="{SITE}">dragonscan.ai</a></p>'
+    start = "".join(f"<li>{e(x['suggestion'])}</li>" for x in s["suggestions"])
+    start = f"<h2>{START}</h2><ol>{start}</ol>" if start else ""
     risks = ""
     for x in s["risks"]:
         files = "".join(f"<li><code>{e(clean(d))}</code></li>" for d in x.details)
@@ -138,7 +144,7 @@ def as_html(s):
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>Dragonscan: {e(s["repo"])}</title><style>{CSS}</style></head><body><main><h1>Dragonscan: {e(s["repo"])}</h1>'
             f'<div class="score">{s["score"]}<small>/100 overall</small></div><p class="level">{e(s["level"])}</p>'
-            f'{cap}<h2>Score by area</h2><p class="dim">{e(OVERALL)}</p>{bars}{contact}{risks}'
+            f'{cap}<h2>Score by area</h2><p class="dim">{e(OVERALL)}</p>{bars}{start}{contact}{risks}'
             f'<h2>Every check</h2>{detail}<h2>Ask the team</h2>'
             f'<p class="dim">A scan of the files can’t answer these.</p><ul>{asks}</ul>{contact}'
             f'<p class="dim">{e(receipt(s))}</p><p class="dim">{e(NOTE)}</p></main></body></html>')
