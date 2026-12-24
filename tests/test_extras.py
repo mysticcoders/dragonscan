@@ -87,6 +87,23 @@ def test_hidden_rules_leave_review_unscored_even_with_classic_protection():
     assert ratios(github(True, rules=hidden, detail=seen))[1] == 1
 
 
+@pytest.mark.parametrize("approvals,ratio", [(0, 0), (1, 1)])
+def test_review_is_judged_when_only_rulesets_protect_the_branch(approvals, ratio):
+    """GitHub calls the branch protected but says classic protection is off, so there's nothing hidden to be unsure about."""
+    rules = [{"type": "pull_request", "parameters": {"required_approving_review_count": approvals}}]
+    answers = github(True, rules=rules)
+
+    def get(path):
+        answer = answers(path)
+        if path == "repos/o/r/branches/main":
+            answer = answer | {"protection": {"enabled": False, "required_status_checks": {"contexts": []}}}
+        assert not path.endswith("/protection"), "asked about classic protection that's off"
+        return answer
+    protected, review, *_ = github_checks("o/r", get)
+    assert protected.ratio == 1 and review.ratio == ratio
+    assert approvals or review.evidence == "No approving review is required"
+
+
 def test_github_error_is_reported():
     def get(path):
         raise Unavailable("HTTP 401: Bad credentials")

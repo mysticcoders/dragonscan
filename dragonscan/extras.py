@@ -80,7 +80,9 @@ def github_checks(name: str, get: Callable[[str], Any] | None = None) -> list[Ch
                  f"{branch} has protection rules" if guarded else f"{branch} has no protection rules" if known else unknown, root=root)]
 
     approvals, unsure = kinds.get("pull_request", {}).get("required_approving_review_count", 0), not known
-    if classic and not approvals:
+    # Rulesets also make GitHub call a branch protected. Classic protection can only hide something if it's on.
+    classic_on = classic and ((state or {}).get("protection") or {}).get("enabled", True)
+    if classic_on and not approvals:
         detail, _ = attempt(f"repos/{name}/branches/{at}/protection", get)
         unsure = detail is None or not known
         approvals = ((detail or {}).get("required_pull_request_reviews") or {}).get("required_approving_review_count", 0)
