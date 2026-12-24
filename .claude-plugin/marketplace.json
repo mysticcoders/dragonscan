@@ -1,0 +1,12 @@
+{
+  "name": "mystic-coders",
+  "description": "Tools from Mystic Coders for teams that work with AI coding agents.",
+  "owner": { "name": "Mystic Coders", "url": "https://mysticcoders.com" },
+  "plugins": [
+    {
+      "name": "dragonscan",
+      "source": "./plugins/dragonscan",
+      "description": "Scores how ready a codebase is for AI coding agents, and suggests where to start. Asks before it reads."
+    }
+  ]
+}
