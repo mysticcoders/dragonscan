@@ -1,6 +1,7 @@
 """Reading one keystroke at a time, without Enter."""
 import os
 import sys
+from typing import TextIO
 
 if sys.platform == "win32":
     import msvcrt
@@ -11,7 +12,7 @@ else:
 END = ("", "\x04", "\x1b")  # end of input, Ctrl-D and Esc
 
 
-def read_key(stdin):
+def read_key(stdin: TextIO) -> str:
     """One key press, lowercased. Returns "" at the end of input, and "?" for arrows, pastes and other sequences.
 
     Keys typed before the question appeared are thrown away, so they can't approve something unseen.

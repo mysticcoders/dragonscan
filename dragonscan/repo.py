@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 from collections import Counter
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePosixPath
@@ -62,7 +63,7 @@ SCOPES = {
 }
 
 
-def safe_env():
+def safe_env() -> dict[str, str]:
     """An environment where git, even when another tool starts it, can't fetch, prompt or launch configured hooks."""
     env = {k: v for k, v in os.environ.items() if k not in GIT_REDIRECTS and not k.startswith("GIT_CONFIG_")}
     pairs = [x.split("=", 1) for x in GIT[2::2]]
@@ -79,7 +80,7 @@ class GitFailed(Exception):
 
 
 class Repo:
-    def __init__(self, path, allow=tuple(SCOPES)):
+    def __init__(self, path: str | Path, allow: Iterable[str] = tuple(SCOPES)) -> None:
         """List tracked file names. Contents and history stay unreadable unless `allow` names their scope."""
         self.root = Path(path).resolve()
         try:
@@ -91,7 +92,8 @@ class Repo:
             raise NotARepo(f"{path} is not a git repository with a working tree ({e})") from e
         if not same:
             raise NotARepo(f"{path} has a git config that points its working tree somewhere else")
-        files, self.submodules = {}, []
+        files: dict[str, None] = {}
+        self.submodules: list[str] = []
         for rec in self._git("ls-files", "-s", "-z", errors="surrogateescape").split("\0"):
             if not rec:
                 continue
@@ -103,30 +105,32 @@ class Repo:
                 files[name] = None
         self.files = list(files)
         self.fileset = set(files)
-        self.on_read = lambda name: None
-        self.reads, self.refused, self.unread = set(), set(), set()
+        self.on_read: Callable[[str], object] = lambda name: None
+        self.reads: set[str] = set()
+        self.refused: set[str] = set()
+        self.unread: set[str] = set()
         self.commits_read, self.history_failed = 0, False
         self.allow(allow)
 
-    def allow(self, scopes):
+    def allow(self, scopes: Iterable[str]) -> None:
         """Set exactly which scopes may be read. Call this before scanning."""
         self.allowed = frozenset(scopes)
         self.readable = {f for scope in self.allowed for f in self.plan.get(scope, ())}
-        self._cache = {}
+        self._cache: dict[str, str] = {}
 
     @cached_property
-    def plan(self):
+    def plan(self) -> dict[str, list[str]]:
         """The exact files each scope would let a scan read, worked out from names alone."""
         docs = self.match(rf"{AGENT_FILES}|{POLICY_FILES}|{CONTRIBUTOR_FILES}|^(README|CONTRIBUTING)(\.\w+)?$")
         config = [f for f in self.match(f"{CI_FILES}|{RECIPE_FILES}|{BUILD_FILES}") if f not in set(docs)]
         taken = {*docs, *config}
         return {"source": [f for f in self.code if f not in taken], "docs": docs, "config": config}
 
-    def denied(self, scope):
+    def denied(self, scope: str) -> bool:
         """Whether the user withheld a scope that has something in it."""
         return scope not in self.allowed and bool(scope == "history" or self.plan[scope])
 
-    def _git(self, *args, stdin=None, ok=(0,), errors="replace"):
+    def _git(self, *args: str, stdin: str | None = None, ok: tuple[int, ...] = (0,), errors: str = "replace") -> str:
         """Run a read-only git command that can't fetch, prompt or launch the repo's configured programs.
 
         Output is decoded from bytes, because text mode would turn a carriage return in a file name into a newline and
@@ -144,7 +148,7 @@ class Repo:
             raise GitFailed((r.stderr.decode("utf-8", "replace").strip().splitlines() or [f"git {args[0]} failed"])[0])
         return r.stdout.decode("utf-8", errors)
 
-    def text(self, name):
+    def text(self, name: str) -> str:
         """Contents of a tracked file, or "" if the user didn't allow it or it can't be read.
 
         A file that's there but can't be read, such as one over the size limit, is noted in `unread`, so that checks
@@ -163,7 +167,7 @@ class Repo:
             self._cache[name] = found or ""
         return self._cache[name]
 
-    def inside(self, name):
+    def inside(self, name: str) -> bool:
         """Whether a tracked name is still a normal file of reasonable size inside the repo.
 
         A symlink anywhere in the path is refused, even one that stays in the repo. Permission is given by name, so
@@ -175,34 +179,34 @@ class Repo:
         except (OSError, RuntimeError):
             return False
 
-    def peek(self, name):
+    def peek(self, name: str) -> str | None:
         """Contents without the scope check, or None if it can't be read. Only for a step the user approved separately, such as the secret scan."""
         try:
             return (self.root / name).read_text("utf-8", "replace") if self.inside(name) else None
         except OSError:
             return None
 
-    def match(self, pattern):
+    def match(self, pattern: str) -> list[str]:
         rx = re.compile(pattern, re.I)
         return [f for f in self.files if rx.search(f)]
 
     @cached_property
-    def code(self):
+    def code(self) -> list[str]:
         return [f for f in self.files if PurePosixPath(f).suffix.lower() in CODE and not SKIP.search(f)]
 
     @cached_property
-    def tests(self):
+    def tests(self) -> list[str]:
         return [f for f in self.code if TEST.search(f)]
 
     @cached_property
-    def source(self):
+    def source(self) -> list[str]:
         t = set(self.tests)
         return [f for f in self.code if f not in t]
 
-    def loc(self, name):
+    def loc(self, name: str) -> int:
         return sum(1 for line in self.text(name).splitlines() if line.strip())
 
-    def inline_tests(self, name):
+    def inline_tests(self, name: str) -> int:
         """Non-blank lines of Rust unit tests that live inside a source file. Relies on rustfmt's indentation."""
         if not name.endswith(".rs"):
             return 0
@@ -224,16 +228,18 @@ class Repo:
         return count
 
     @cached_property
-    def _task_files(self):
+    def _task_files(self) -> tuple[dict[str, list[list[str]]], set[str], set[str]]:
         """(rules by command, tools with recipes we can't fully know, commands defined at the repo's root).
 
         A rule's text is one list shared by all its targets. Copying it per target would let a small file with
         thousands of targets use gigabytes.
         """
-        out, opaque, root = {}, set(), set()
+        out: dict[str, list[list[str]]] = {}
+        opaque: set[str] = set()
+        root: set[str] = set()
         for f in self.match(RECIPE_FILES):
             tool = recipe_tool(f)
-            rule = None
+            rule: list[str] | None = None
             for line in self.text(f).splitlines():
                 if rule is not None and line[:1] in (" ", "\t"):
                     rule.append(line)
@@ -265,25 +271,25 @@ class Repo:
         return out, opaque, root
 
     @property
-    def recipes(self):
+    def recipes(self) -> dict[str, list[list[str]]]:
         """Task-runner commands such as 'just check', each with the rules that define it. Parsed, never run."""
         return self._task_files[0]
 
     @property
-    def opaque_tools(self):
+    def opaque_tools(self) -> set[str]:
         return self._task_files[1]
 
     @property
-    def root_tasks(self):
+    def root_tasks(self) -> set[str]:
         return self._task_files[2]
 
     @cached_property
-    def recipe_text(self):
+    def recipe_text(self) -> str:
         """Every rule's text once, without comments."""
         rules = {id(rule): rule for found in self.recipes.values() for rule in found}
         return uncomment("\n".join("\n".join(rule) for rule in rules.values()))
 
-    def expand(self, text, depth=4):
+    def expand(self, text: str, depth: int = 4) -> str:
         """Append the bodies of recipes and repo scripts that `text` invokes."""
         seen, frontier, result = set(), text, text
         for _ in range(depth):
@@ -305,14 +311,14 @@ class Repo:
         return result
 
     @cached_property
-    def ci_files(self):
+    def ci_files(self) -> list[str]:
         return self.match(CI_FILES)
 
     @cached_property
-    def agent_files(self):
+    def agent_files(self) -> list[str]:
         return self.match(AGENT_FILES)
 
-    def _log(self, *args):
+    def _log(self, *args: str) -> str | None:
         """The last 500 commits. None if git couldn't read them, "" if there are none or the user didn't allow history."""
         if "history" not in self.allowed:
             return ""
@@ -324,7 +330,7 @@ class Repo:
             return None
 
     @cached_property
-    def messages(self):
+    def messages(self) -> list[str]:
         out = self._log("--format=%B%x00")
         self.history_failed = out is None
         found = [m for m in (out or "").split("\0") if m.strip()]
@@ -332,7 +338,7 @@ class Repo:
         return found
 
     @cached_property
-    def touches(self):
+    def touches(self) -> list[tuple[str, str]]:
         """(author, file) for every change in the same 500 commits as `messages`.
 
         Merges and root commits are dropped here, not by git, which would reach further back to replace them. A root
@@ -350,16 +356,16 @@ class Repo:
         return found
 
     @cached_property
-    def churn(self):
+    def churn(self) -> Counter[str]:
         """Changes per file."""
         return Counter(name for _, name in self.touches)
 
-    def ignored(self, paths):
+    def ignored(self, paths: list[str]) -> set[str]:
         """The paths git ignores, plus any git can't judge, such as those beyond a symlink."""
         if "docs" not in self.allowed:
             return set()
 
-        def ask(some):
+        def ask(some: list[str]) -> set[str]:
             return set(filter(None, self._git("check-ignore", "--stdin", "-z", stdin="\0".join(some), ok=(0, 1), errors="surrogateescape").split("\0")))
 
         if not paths:
@@ -376,17 +382,17 @@ class Repo:
         return out
 
 
-def uncomment(text):
+def uncomment(text: str) -> str:
     """Drop whole-line comments from scripts, recipes and YAML."""
     return "\n".join(x for x in text.splitlines() if not x.lstrip().lstrip("@").startswith(("#", "//")))
 
 
-def recipe_tool(name):
+def recipe_tool(name: str) -> str:
     """Which tool a recipe file belongs to."""
     return "just" if PurePosixPath(name).name.lower().endswith(("justfile", ".just")) else "make"
 
 
-def parse_make(line):
+def parse_make(line: str) -> tuple[list[str], list[str]]:
     """(targets, dependencies) if a Makefile line starts a rule."""
     m = re.match(r"([^\s#:=][^:=#]*)::?(?!=)(.*)$", line)
     if not m:
@@ -395,7 +401,7 @@ def parse_make(line):
             re.findall(r"[A-Za-z_][\w-]*", m[2].split("#")[0]))
 
 
-def parse_just(line):
+def parse_just(line: str) -> tuple[list[str], list[str]]:
     """(recipe, dependencies) if a justfile line starts a recipe or an alias. Parameters may have defaults."""
     m = re.match(r"alias\s+([\w-]+)\s*:=\s*([\w-]+)", line)
     if m:

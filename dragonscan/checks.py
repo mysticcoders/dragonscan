@@ -2,12 +2,14 @@
 import hashlib
 import re
 from collections import defaultdict
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import PurePosixPath
+from typing import Any
 
 from .advice import suggest
-from .repo import BUILD_FILES, CONTRIBUTOR_FILES, POLICY_FILES, RECIPE_FILES, SCOPES, TASK, TYPED, recipe_tool, uncomment
+from .repo import BUILD_FILES, CONTRIBUTOR_FILES, POLICY_FILES, RECIPE_FILES, SCOPES, TASK, TYPED, Repo, recipe_tool, uncomment
 from .risks import Risk, knowledge_risk
 
 AREAS = {
@@ -60,32 +62,35 @@ class Check:
     weight: float
     ratio: float | None  # 0..1, or None when it does not apply
     evidence: str
-    details: list = field(default_factory=list)
+    details: list[str] = field(default_factory=list)
     root: str = ""  # checks that fail for the same reason share a root, and count as one gap
 
 
-def grade(value, good, bad):
+Step = tuple[str, Callable[[], Iterable[Check | Risk]]]  # a title, and the approved work to do
+
+
+def grade(value: float, good: float, bad: float) -> float:
     """1 at or below `good`, 0 at or above `bad`, linear between."""
     return max(0.0, min(1.0, (bad - value) / (bad - good)))
 
 
-def pct(x):
+def pct(x: float) -> str:
     return f"{x:.0%}" if x == 0 or x >= .01 else "<1%"
 
 
-def without_installs(text):
+def without_installs(text: str) -> str:
     """Installing a tool isn't running it."""
     return INSTALL.sub(" ", re.sub(r"\\\n\s*", " ", text))
 
 
-def ci_commands(r):
+def ci_commands(r: Repo) -> str:
     """CI text plus the recipes and scripts it calls, without comments, labels and package installs."""
     raw = "\n".join(uncomment(r.text(f)) for f in r.ci_files)
     raw = "\n".join(x for x in raw.splitlines() if not LABEL.search(x))
     return without_installs(r.expand(without_installs(raw)))
 
 
-def pull_request_trigger(r):
+def pull_request_trigger(r: Repo) -> bool:
     """Whether CI is triggered by pull or merge requests, not just mentions them."""
     for f in r.ci_files:
         text = uncomment(r.text(f))
@@ -99,7 +104,7 @@ def pull_request_trigger(r):
 
 
 # ---- verify -------------------------------------------------------------
-def verify(r):
+def verify(r: Repo) -> Iterator[Check]:
     A = "verify"
     entry = r.match(r"(^|/)\.?(justfile|makefile)$|^Taskfile\.ya?ml$|^(gradlew|mvnw)$|^\.?mise\.toml$|"
                     r"^\.devcontainer/|^(bin|scripts?)/(setup|bootstrap)[^/]*$|^package\.json$|^(Cargo\.toml|go\.mod|pom\.xml|pyproject\.toml)$")
@@ -140,7 +145,7 @@ def verify(r):
 
 
 # ---- quality ------------------------------------------------------------
-def nested_share(text, limit=7):
+def nested_share(text: str, limit: int = 7) -> tuple[int, int]:
     lines = [(len(x := line.expandtabs(4)) - len(x.lstrip()), line) for line in text.splitlines() if line.strip()]
     steps = [b - a for (a, _), (b, _) in pairwise(lines) if b - a in (2, 4)]
     if not steps:
@@ -149,9 +154,12 @@ def nested_share(text, limit=7):
     return sum(1 for i, _ in lines if i // unit >= limit), len(lines)
 
 
-def duplication(r, files, window=8):
+def duplication(r: Repo, files: list[str], window: int = 8) -> tuple[float, list[tuple[str, str]]]:
     """Share of substantial lines that sit in a repeated `window`-line block."""
-    seen, dup, total, where = {}, defaultdict(set), 0, defaultdict(int)
+    seen: dict[bytes, tuple[str, int]] = {}
+    dup: dict[str, set[int]] = defaultdict(set)
+    where: dict[tuple[str, str], int] = defaultdict(int)
+    total = 0
     for f in files:
         lines = [x for x in (re.sub(r"\s+", " ", y).strip() for y in r.text(f).splitlines())
                  if len(x) > 3 and not re.match(r"(import|using|package|from)\b|//|/?\*|#", x)]
@@ -164,21 +172,21 @@ def duplication(r, files, window=8):
                     continue
                 dup[f].update(range(i, i + window))
                 dup[g].update(range(j, j + window))
-                where[tuple(sorted((f, g)))] += 1
+                where[(f, g) if f <= g else (g, f)] += 1
             else:
                 seen[h] = (f, i)
-    n = sum(map(len, dup.values()))
-    return (n / total if total else 0), sorted(where, key=where.get, reverse=True)
+    n = sum(len(x) for x in dup.values())
+    return (n / total if total else 0), sorted(where, key=where.__getitem__, reverse=True)
 
 
-def quality(r):
+def quality(r: Repo) -> Iterator[Check]:
     A, src = "quality", r.source
     if not src:
         yield Check(A, "Source code", 25, None, "No recognized source files")
         return
     size = {f: r.loc(f) for f in src}
     total = sum(size.values()) or 1
-    big = sorted((f for f in src if size[f] > 500), key=size.get, reverse=True)
+    big = sorted((f for f in src if size[f] > 500), key=size.__getitem__, reverse=True)
     share = sum(size[f] for f in big) / total
     yield Check(A, "File size", 8, grade(share, .05, .5),
                 f"{len(big)} files over 500 lines hold {pct(share)} of the source",
@@ -198,7 +206,7 @@ def quality(r):
         yield Check(A, "Hotspots", 6, None, f"Only {len(r.messages)} commits available, too few to judge")
         return
     churn = {f: r.churn[f] for f in src if r.churn[f] and f not in r.unread}
-    top = sorted(churn, key=churn.get, reverse=True)[:20]
+    top = sorted(churn, key=churn.__getitem__, reverse=True)[:20]
     hot = [f for f in top if size[f] > 500]
     yield Check(A, "Hotspots", 6, 1 - len(hot) / len(top) if top else None,
                 f"{len(hot)} of the {len(top)} most-changed files are over 500 lines" if top else "No change history for the source files",
@@ -206,7 +214,7 @@ def quality(r):
 
 
 # ---- guardrails ---------------------------------------------------------
-def guardrails(r):
+def guardrails(r: Repo) -> Iterator[Check]:
     A, ci = "guardrails", r.ci_files
     b = "" if ci else "ci"
     full = ci_commands(r)
@@ -225,9 +233,10 @@ def guardrails(r):
 
 
 # ---- context ------------------------------------------------------------
-def split_fences(text):
+def split_fences(text: str) -> tuple[str, str]:
     """(lines inside ``` fences, lines outside them). A line scan, because a regex is quadratic on hostile text."""
-    parts, inside = ([], []), False
+    parts: tuple[list[str], list[str]] = ([], [])
+    inside = False
     for line in text.splitlines():
         if line.lstrip().startswith("```") and line.count("```") == 1:
             inside = not inside
@@ -236,7 +245,7 @@ def split_fences(text):
     return "\n".join(parts[0]), "\n".join(parts[1])
 
 
-def documented_tasks(text):
+def documented_tasks(text: str) -> set[str]:
     """Task-runner commands written as code: a code span, a fenced line or a `$ ` line. Prose like "make sure" isn't one.
 
     `yarn run` and `bun run` are left out because they also run installed binaries.
@@ -251,7 +260,7 @@ def documented_tasks(text):
 ELSEWHERE = r"\s{1,9}(?:in|from|of)\s{1,9}(?!this\b)(?:that|the|another|their|its)\s{1,9}(?:[\w-]{1,40}\s{1,9})?repo"
 
 
-def stale_references(r):
+def stale_references(r: Repo) -> tuple[set[str], set[str]]:
     """Paths and task commands named in agent files that no longer exist."""
     total, stale = set(), set()
     dirs = {str(p) for f in r.files for p in PurePosixPath(f).parents}
@@ -276,7 +285,7 @@ def stale_references(r):
                 total.add(command)
                 if command not in r.recipes:
                     stale.add(command)
-    suffixes = set()
+    suffixes: set[str] = set()
     for x in (*r.files, *dirs):
         parts = x.split("/")
         suffixes.update("/".join(parts[i:]) for i in range(1, len(parts)))
@@ -298,7 +307,7 @@ def stale_references(r):
     return total, stale
 
 
-def context(r):
+def context(r: Repo) -> Iterator[Check]:
     A, files = "context", r.agent_files
     yield Check(A, "Agent instructions", 3, float(bool(files)),
                 f"Found {', '.join(files[:4])}" if files else "No AGENTS.md, CLAUDE.md or equivalent",
@@ -306,7 +315,7 @@ def context(r):
     text = "\n".join(r.text(f) for f in files)
     if files:
         words = {f: len(r.text(f).split()) for f in files}  # lines mislead: some files use very long ones
-        longest = max(files, key=words.get)
+        longest = max(files, key=words.__getitem__)
         n = words[longest]
         yield Check(A, "Instructions are lean", 2, grade(n, 1000, 4000), f"Longest is {longest} at {n:,} words")
         cmds = re.findall(r"(?:^|`|\$ )((?:\./)?(?:just|make|npm|pnpm|yarn|bun|gradlew|gradle|mvnw?|cargo|go|pytest|python3?|uv|swift|"
@@ -341,7 +350,7 @@ REVIEW_RULE = re.compile(
 NOT = r"(\b(not|never|no|cannot)\b|n['’]t\b)"
 
 
-def review_rule(text):
+def review_rule(text: str) -> re.Match[str] | None:
     """The first sentence that requires a person's review, skipping ones that waive it."""
     for m in REVIEW_RULE.finditer(text):
         before = re.split(r"[.\n]", text[max(0, m.start() - 120):m.start()])[-1]
@@ -358,7 +367,7 @@ def review_rule(text):
     return None
 
 
-def governance(r):
+def governance(r: Repo) -> Iterator[Check]:
     A = "governance"
     named = [f for f in r.match(POLICY_FILES) if "GOVERNANCE" not in PurePosixPath(f).name.upper()]
     mentions = [f for f in r.match(f"{POLICY_FILES}|{CONTRIBUTOR_FILES}") if f not in named and re.search(AI, r.text(f))]
@@ -392,15 +401,15 @@ NOT_VISIBLE = [
 ANSWERED_BY = {"Review is required to merge": NOT_VISIBLE[0], "Test suite is fast": NOT_VISIBLE[1]}
 
 
-def still_unknown(checks):
+def still_unknown(checks: list[Check]) -> list[str]:
     """The questions for the team, minus any this scan answered."""
     known = {ANSWERED_BY.get(c.name) for c in checks if c.ratio is not None}
     return [q for q in NOT_VISIBLE if q not in known]
 
 
-def inputs(r, name):
+def inputs(r: Repo, name: str) -> tuple[Iterable[str], Iterable[str]]:
     """(files that could turn a miss into a hit, files that could turn a hit into a miss) for one check."""
-    def called(text):
+    def called(text: str) -> set[str]:
         """Scripts and task files that `text` relies on."""
         tools = {tool.split()[0] for tool, _ in TASK.findall(text)}
         tasks = [f for f in r.match(RECIPE_FILES) if recipe_tool(f) in tools]
@@ -426,9 +435,9 @@ def inputs(r, name):
     }.get(name, ()), r.agent_files if name == "Instructions are lean" else ()
 
 
-def skipped_share(r):
+def skipped_share(r: Repo) -> float:
     """How much of the source, by size, couldn't be read. Counting files would let one huge file hide among small ones."""
-    def size(f):
+    def size(f: str) -> int:
         try:
             return (r.root / f).lstat().st_size
         except OSError:
@@ -437,7 +446,7 @@ def skipped_share(r):
     return sum(size(f) for f in r.source if f in r.unread) / total if total else 0
 
 
-def respect_permissions(r, c):
+def respect_permissions(r: Repo, c: Check) -> Check:
     """Leave a check unscored when what it needed was withheld or unreadable, instead of scoring a guess."""
     required, helpful = NEEDS.get(c.name, ([], []))
     if c.root or c.ratio is None and not any(map(r.denied, required)):
@@ -459,24 +468,25 @@ def respect_permissions(r, c):
     return c
 
 
-def unscored(c, why):
+def unscored(c: Check, why: str) -> Check:
     c.ratio, c.details, c.evidence = None, [], why
     return c
 
 
-def has_no_tests(r):
+def has_no_tests(r: Repo) -> bool:
     """Whether it's certain there are none. Rust tests can sit inside source, so an unread source file leaves doubt."""
     return bool(r.source) and not r.tests and not r.denied("source") and not any(map(r.inline_tests, r.source)) and \
         not any(f.endswith(".rs") for f in r.unread)
 
 
-def scan(r, progress=lambda title: None, extras=()):
+def scan(r: Repo, progress: Callable[[str], object] = lambda title: None, extras: Iterable[Step] = ()) -> dict[str, Any]:
     """Run every check. `progress` is told each area's title as it starts.
 
     `extras` are (title, function returning checks) pairs for steps the user approved separately. They run last.
     Checks count toward the same areas, so the overall score covers everything that was checked. Risks don't count.
     """
-    checks, risks = [], []
+    checks: list[Check] = []
+    risks: list[Risk] = []
     for key, group in zip(AREAS, (verify, quality, guardrails, context, governance), strict=True):
         progress(AREAS[key][0])
         checks += [respect_permissions(r, c) for c in list(group(r))]
@@ -485,12 +495,15 @@ def scan(r, progress=lambda title: None, extras=()):
     for title, run in extras:
         progress(title)
         for x in run():
-            (risks if isinstance(x, Risk) else checks).append(x)
+            if isinstance(x, Risk):
+                risks.append(x)
+            else:
+                checks.append(x)
     areas, earned, possible = {}, 0.0, 0.0
     for key, (title, weight) in AREAS.items():
         live = [c for c in checks if c.area == key and c.ratio is not None]
         w = sum(c.weight for c in live)
-        score = sum(c.weight * c.ratio for c in live) / w if w else None
+        score = sum(c.weight * (c.ratio or 0) for c in live) / w if w else None
         areas[key] = {"title": title, "weight": weight, "score": None if score is None else round(score * 100)}
         if score is not None:
             earned, possible = earned + weight * score, possible + weight

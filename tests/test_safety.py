@@ -54,7 +54,7 @@ def test_each_offline_setting_works_alone(lazy_clone, monkeypatch, kept):
 
 def test_programs_are_only_started_in_known_places():
     package = Path(repo_module.__file__).parent
-    launch = r"subprocess\.(?:run|Popen|check_\w+|call)|os\.(?:system|popen|exec\w*)\("
+    launch = r"subprocess\.(?:run|Popen|check_\w+|call|getoutput|getstatusoutput)(?=\()|os\.(?:system|popen|exec\w*)\("
     calls = {f.name: found for f in package.glob("*.py") if (found := re.findall(launch, f.read_text("utf-8")))}
     assert calls == {"repo.py": ["subprocess.run"], "extras.py": ["subprocess.run", "subprocess.Popen"], "risks.py": ["subprocess.run"]}
 

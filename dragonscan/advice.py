@@ -1,5 +1,11 @@
 """One-line suggestions, and which few to show for a repo."""
+from __future__ import annotations
+
 from collections import defaultdict
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .checks import Check
 
 ADVICE = {
     "Standard setup or build entry point": "Add one command that sets up and builds the project from a clean checkout, so nobody has to guess.",
@@ -38,21 +44,22 @@ ADVICE = {
 SHOWN = 3
 
 
-def suggest(checks, areas, capped=False):
+def suggest(checks: list[Check], areas: dict[str, tuple[str, int]], capped: bool = False) -> list[dict[str, str]]:
     """Up to three suggestions, for the problems that cost the most points.
 
     Checks that fail for one shared reason are one problem. If having no tests caps the score, tests come first.
     """
     scored = [c for c in checks if c.ratio is not None]
-    totals = defaultdict(float)
+    totals: dict[str, float] = defaultdict(float)
     for c in scored:
         totals[c.area] += c.weight
-    lost, first = defaultdict(float), {}
+    lost: dict[str, float] = defaultdict(float)
+    first: dict[str, str] = {}
     for c in scored:
         problem = c.root or c.name
-        lost[problem] += areas[c.area][1] * c.weight * (1 - c.ratio) / totals[c.area]
+        lost[problem] += areas[c.area][1] * c.weight * (1 - (c.ratio or 0)) / totals[c.area]
         first.setdefault(problem, c.name)
     if capped:
         lost["Automated tests"] = float("inf")
-    worst = [p for p in sorted(lost, key=lost.get, reverse=True) if lost[p] >= .5][:SHOWN]
+    worst = [p for p in sorted(lost, key=lost.__getitem__, reverse=True) if lost[p] >= .5][:SHOWN]
     return [{"check": first[p], "suggestion": ADVICE[first[p]]} for p in worst]

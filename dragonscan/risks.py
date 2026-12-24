@@ -10,8 +10,9 @@ import tempfile
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from .repo import SKIP, TEST, safe_env
+from .repo import SKIP, TEST, Repo, safe_env
 
 LOCKFILES = (r"(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock|poetry\.lock|uv\.lock|pdm\.lock|Pipfile\.lock|"
              r"requirements\.txt|Cargo\.lock|go\.mod|Gemfile\.lock|composer\.lock|gradle\.lockfile|pom\.xml|packages\.lock\.json|pubspec\.lock|mix\.lock)$")
@@ -24,10 +25,10 @@ class Risk:
     name: str
     status: str  # "found", "clear", "unknown" or "skipped"
     evidence: str
-    details: list = field(default_factory=list)
+    details: list[str] = field(default_factory=list)
 
 
-def skipped(name, tool, missing=False, declined=False):
+def skipped(name: str, tool: str, missing: bool = False, declined: bool = False) -> Risk:
     """A note that a check didn't run and why, so that silence isn't mistaken for a clean result."""
     if missing:
         return Risk(name, "skipped", f"Not checked, because {tool} isn't installed")
@@ -38,15 +39,15 @@ class ToolFailed(Exception):
     pass
 
 
-def installed(tool):
+def installed(tool: str) -> bool:
     return shutil.which(tool) is not None
 
 
-def plural(n, one, many=None):
+def plural(n: int, one: str, many: str | None = None) -> str:
     return f"{n:,} {one if n == 1 else many or one + 's'}"
 
 
-def run_tool(args, ok):
+def run_tool(args: list[str], ok: tuple[int, ...]) -> Any:
     """Run a scanner outside the scanned repo, with git locked down, and return its JSON.
 
     Its error text is dropped on purpose, because a secret scanner's could quote a secret.
@@ -66,14 +67,15 @@ def run_tool(args, ok):
         raise ToolFailed(f"{args[0]} returned something that isn't JSON") from None
 
 
-def knowledge_risk(repo):
+def knowledge_risk(repo: Repo) -> Risk | None:
     """Files that change often but that only one person has changed. Counts people and never names them."""
     people = {who for who, _ in repo.touches}
     if len(repo.messages) < 30 or not people:
         return None
     if len(people) == 1:
         return Risk("Knowledge", "found", f"One person made every change in the last {len(repo.messages)} commits")
-    authors, source = defaultdict(set), set(repo.source)
+    authors: dict[str, set[str]] = defaultdict(set)
+    source = set(repo.source)
     for who, name in repo.touches:
         if name in source:
             authors[name].add(who)
@@ -86,7 +88,7 @@ def knowledge_risk(repo):
                 [f"{f} ({repo.churn[f]} changes)" for f in alone[:5]])
 
 
-def secret_risk(repo):
+def secret_risk(repo: Repo) -> Risk:
     """Possible secrets in the whole history. Secrets stay in memory just long enough to count them once each."""
     with tempfile.TemporaryDirectory() as tmp:
         config = Path(tmp) / "gitleaks.toml"  # ours, because the repo's own could switch findings off
@@ -99,18 +101,23 @@ def secret_risk(repo):
                               "--log-opts=--no-textconv --no-ext-diff --no-renames --full-history --all"], (0, FOUND))
         except ToolFailed as e:
             return Risk("Secrets", "unknown", str(e))
-    places, holders = defaultdict(dict), defaultdict(set)
+    places: dict[str, dict[str, str]] = defaultdict(dict)
+    holders: dict[str, set[str]] = defaultdict(set)
     for x in found or []:
         places[x["Secret"]].setdefault(x["File"], x["RuleID"])
         holders[x["File"]].add(x["Secret"])
-    live, unread = {}, {}
+    live: dict[str, str] = {}
+    unread: dict[str, str] = {}
     for f, secrets in holders.items():  # one file in memory at a time
         text = repo.peek(f)
         if text is None and f in repo.fileset:
             unread |= {x: f for x in secrets}
         elif text is not None:
             live |= {x: f for x in secrets if x in text}
-    current, past, unsure, tests = [], [], [], []
+    current: list[tuple[str, str]] = []
+    past: list[tuple[str, str]] = []
+    unsure: list[tuple[str, str]] = []
+    tests: list[tuple[str, str]] = []
     for secret, spots in places.items():
         f = live.get(secret) or unread.get(secret) or next(iter(spots))
         only_tests = all(map(TEST.search, spots))
@@ -127,12 +134,12 @@ def secret_risk(repo):
     return Risk("Secrets", "found" if n else "clear", evidence, [f"{f}: {rule}, {where}" for group, where in labeled for f, rule in group][:8])
 
 
-def lockfiles(repo):
+def lockfiles(repo: Repo) -> list[str]:
     """Tracked dependency files, skipping vendored code."""
     return [f for f in repo.match(LOCKFILES) if not SKIP.search(f) and repo.inside(f)]
 
 
-def dependency_risk(repo):
+def dependency_risk(repo: Repo) -> Risk:
     """Dependencies with published vulnerabilities, matched on this machine against a downloaded copy of OSV's data."""
     locks = lockfiles(repo)
     args = ["osv-scanner", "scan", "source", "--offline-vulnerabilities", "--download-offline-databases", "--no-resolve",
@@ -141,7 +148,7 @@ def dependency_risk(repo):
         found = run_tool([*args, *(f"--lockfile={repo.root / f}" for f in locks)], (0, 1)) or {}
     except ToolFailed as e:
         return Risk("Dependencies", "unknown", str(e))
-    worst = {}
+    worst: dict[str, float] = {}
     for result in found.get("results") or []:
         for p in result.get("packages") or []:
             scores = [float(g.get("max_severity") or 0) for g in p.get("groups") or []]
@@ -152,6 +159,6 @@ def dependency_risk(repo):
     if not worst:
         return Risk("Dependencies", "clear", f"No known vulnerabilities found in {read}")
     severe = sum(x >= 7 for x in worst.values())
-    listed = sorted(worst, key=worst.get, reverse=True)[:8]
+    listed = sorted(worst, key=worst.__getitem__, reverse=True)[:8]
     return Risk("Dependencies", "found", f"{plural(len(worst), 'package')} with known vulnerabilities, {severe} rated high or critical, in {read}",
                 [f"{x} (severity {worst[x]:g} of 10)" if worst[x] else f"{x} (no severity given)" for x in listed])

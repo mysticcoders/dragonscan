@@ -4,13 +4,17 @@ import shutil
 import textwrap
 import threading
 import time
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Self, TextIO
 
-from .dragon import INK, RESET, color, draw, pick
+from .dragon import INK, RESET, RGB, color, draw, pick
 from .keys import END, read_key
-from .repo import SCOPES
-from .report import CONTACT, INSTALL, NOTE, OVERALL, RISKS, SITE, START, clean, gaps, install_hint, mark, receipt
+from .repo import SCOPES, Repo
+from .report import CONTACT, INSTALL, NOTE, OVERALL, RISKS, SITE, START, Report, clean, gaps, install_hint, mark, receipt
 
 ORANGE, YELLOW, DIM, GREEN, RED = (240, 130, 20), (255, 214, 64), (140, 140, 140), (90, 190, 130), (235, 110, 95)
+Fact = tuple[str, str] | tuple[str, str, RGB]  # a label, its text, and sometimes a color
 FRAME = 1 / 15
 SHOWTIME = 1.8  # small repos scan in a blink, so the animation gets at least this long
 # Programs Dragonscan can start but never bundles or installs. Keep README's table in step.
@@ -21,11 +25,11 @@ PROMISE = "Reading only, on this machine. I'll ask separately before contacting 
 
 class Style:
     """Color for one output stream, honoring NO_COLOR and dumb terminals."""
-    def __init__(self, stream, plain=False):
+    def __init__(self, stream: TextIO, plain: bool = False) -> None:
         self.on = not plain and stream.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
         self.truecolor = os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit")
 
-    def __call__(self, text, rgb=None, bold=False):
+    def __call__(self, text: object, rgb: RGB | None = None, bold: bool = False) -> str:
         if not self.on:
             return str(text)
         return ("\x1b[1m" if bold else "") + (color(rgb, self.truecolor) if rgb else "") + str(text) + RESET
@@ -38,7 +42,7 @@ class Declined(Exception):
 KEYS = {"y": ("Allow", GREEN), "n": ("Skip", RED), "f": ("Show files", ORANGE), "a": ("Allow the rest", YELLOW), "q": ("Quit", DIM)}
 
 
-def can_draw(out):
+def can_draw(out: TextIO) -> bool:
     """Whether the stream can show box-drawing characters. In-memory streams can."""
     try:
         "╭─●".encode(getattr(out, "encoding", None) or "utf-8")
@@ -47,13 +51,13 @@ def can_draw(out):
     return True
 
 
-def card(out, style, title, tag, facts, tone=ORANGE, step=None):
+def card(out: TextIO, style: Style, title: str, tag: str, facts: Sequence[Fact], tone: RGB = ORANGE, step: tuple[int, int] | None = None) -> None:
     """A bordered panel: a title, a short tag on the right, then labeled facts. `step` is (number, total)."""
     width = max(36, min(88, shutil.get_terminal_size().columns - 1))
     room = width - 4
     corner, side, line, full, empty = ("╭╮╰╯", "│", "─", "●", "○") if can_draw(out) else ("++++", "|", "-", "*", "o")
 
-    def row(*parts):
+    def row(*parts: tuple[str, RGB | None, bool]) -> str:
         """Parts are (text, color, bold). The text is measured before color is added."""
         pad = room - sum(len(text) for text, _, _ in parts)
         return f"{style(side, tone)} {''.join(style(*x) if x[1] or x[2] else x[0] for x in parts)}{' ' * max(0, pad)} {style(side, tone)}\n"
@@ -74,14 +78,14 @@ def card(out, style, title, tag, facts, tone=ORANGE, step=None):
     out.write(style(corner[2] + line * (width - 2) + corner[3], tone) + "\n")
 
 
-def key_cap(style, key, label, tone):
+def key_cap(style: Style, key: str, label: str, tone: RGB) -> str:
     """A key drawn like a keyboard cap, or as [Y] without color."""
     if not style.on:
         return f"[{key.upper()}] {label}"
     return f"\x1b[1m{color(INK, style.truecolor)}{color(tone, style.truecolor, 48)} {key.upper()} {RESET} {label}"
 
 
-def ask(answers, stdin, out, style, labels=None):
+def ask(answers: str, stdin: TextIO, out: TextIO, style: Style, labels: dict[str, tuple[str, RGB]] | None = None) -> str:
     """Wait for one of the keys in `answers`, without Enter, and return it.
 
     Other keys do nothing. That includes Enter, because someone who types "y" and Enter would otherwise answer
@@ -103,7 +107,7 @@ def ask(answers, stdin, out, style, labels=None):
     return key
 
 
-def banner(out, style):
+def banner(out: TextIO, style: Style) -> None:
     size = shutil.get_terminal_size()
     art = pick(size.columns, max(0, size.lines - 10)) if style.on else None
     if art:
@@ -112,7 +116,7 @@ def banner(out, style):
     out.write(style(PROMISE, DIM) + "\n")
 
 
-def ask_to_list(path, stdin, out, style):
+def ask_to_list(path: Path, stdin: TextIO, out: TextIO, style: Style) -> None:
     """The first question, asked before anything at all is read."""
     card(out, style, "May I list the files in this repo?", "",
          [("Where", str(path)), ("Does", "Runs git to get the names of tracked files. It doesn't open them."),
@@ -121,7 +125,7 @@ def ask_to_list(path, stdin, out, style):
         raise Declined
 
 
-def ask_scopes(repo, stdin, out, style):
+def ask_scopes(repo: Repo, stdin: TextIO, out: TextIO, style: Style) -> list[str]:
     """Ask about each scope with the exact files it covers. Returns the scopes the user allowed."""
     allowed, everything = [], False
     out.write(f"\n  Found {style(f'{len(repo.files):,}', YELLOW, True)} tracked files. Files over 1 MB and symlinks are always skipped.\n")
@@ -134,7 +138,7 @@ def ask_scopes(repo, stdin, out, style):
             allowed.append(key)
             continue
         while (reply := ask("ynaq" if files is None else "ynfaq", stdin, out, style)) == "f":
-            out.write("".join(f"    {clean(f)}\n" for f in files) + "\n")
+            out.write("".join(f"    {clean(f)}\n" for f in files or ()) + "\n")
         if reply == "q":
             raise Declined
         everything = reply == "a"
@@ -145,19 +149,19 @@ def ask_scopes(repo, stdin, out, style):
     return allowed
 
 
-def tool_line(tool):
+def tool_line(tool: str) -> str:
     maker, license_ = TOOLS[tool]
     return f"{tool}, from {maker}. Open source ({license_}). It's your installed copy; Dragonscan doesn't include it."
 
 
-def ask_github(name, stdin, out, style):
+def ask_github(name: str, stdin: TextIO, out: TextIO, style: Style) -> bool:
     card(out, style, "Optional: ask GitHub?", name,
          [("Tool", tool_line("gh")), ("Does", "Uses your gh sign-in to look up branch protection, required reviews and checks, and recent CI runs."),
           ("Sends", "The repo and branch name, to api.github.com. It only reads, and sends no code.")])
     return ask("yn", stdin, out, style) == "y"
 
 
-def ask_secrets(stdin, out, style):
+def ask_secrets(stdin: TextIO, out: TextIO, style: Style) -> bool:
     card(out, style, "Optional: look for leaked secrets?", "gitleaks",
          [("Tool", tool_line("gitleaks")), ("Reads", "Every tracked file and the whole git history, including parts you skipped above."),
           ("Why", "Finds passwords and API keys that were committed, even if they were deleted later."),
@@ -165,7 +169,7 @@ def ask_secrets(stdin, out, style):
     return ask("yn", stdin, out, style) == "y"
 
 
-def ask_dependencies(files, stdin, out, style):
+def ask_dependencies(files: list[str], stdin: TextIO, out: TextIO, style: Style) -> bool:
     card(out, style, "Optional: check dependencies?", "osv-scanner",
          [("Tool", tool_line("osv-scanner")), ("Reads", f"{', '.join(files[:4])}{f' and {len(files) - 4} more' if len(files) > 4 else ''}"),
           ("Why", "Finds packages with published vulnerabilities."),
@@ -174,13 +178,13 @@ def ask_dependencies(files, stdin, out, style):
     return ask("yn", stdin, out, style) == "y"
 
 
-def tell_missing(tools, out, style):
+def tell_missing(tools: list[tuple[str, str]], out: TextIO, style: Style) -> None:
     """Say which optional checks can't be offered. This only informs, because Dragonscan never installs anything."""
     card(out, style, "Not available on this computer", "", [(tool, why) for tool, why in tools]
          + [("Get them", f"Dragonscan doesn't install anything itself. See {INSTALL}")], tone=DIM)
 
 
-def ask_tests(root, command, stdin, out, style):
+def ask_tests(root: Path, command: str, stdin: TextIO, out: TextIO, style: Style) -> str | None:
     """Show the exact command and what running it means. Returns the command, or None."""
     card(out, style, "Optional: run your tests?", command,
          [("Does", f"Runs that command once in {root}, to see if it passes and how long it takes."),
@@ -191,20 +195,20 @@ def ask_tests(root, command, stdin, out, style):
 
 class Show:
     """Draws the dragon on the alternate screen while a scan runs, then puts the terminal back."""
-    def __init__(self, repo, out, style, clock=time.monotonic):
+    def __init__(self, repo: Repo, out: TextIO, style: Style, clock: Callable[[], float] = time.monotonic) -> None:
         self.repo, self.out, self.style, self.clock = repo, out, style, clock
         self.area, self.file, self.finished = "Starting", "", False
         self.total = len(repo.readable)
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._loop, daemon=True)
 
-    def progress(self, title):
+    def progress(self, title: str) -> None:
         self.area = title
 
-    def reading(self, name):
+    def reading(self, name: str) -> None:
         self.file = name
 
-    def frame(self, t, columns, rows):
+    def frame(self, t: float, columns: int, rows: int) -> list[str]:
         """One frame as text, never larger than the terminal."""
         style, done = self.style, len(self.repo.reads)
         share = 1 if self.finished or not self.total else min(1, done / self.total)
@@ -223,7 +227,7 @@ class Show:
         dragon = draw(art, t, style.truecolor, width=columns - 1) if art else []
         return [*dragon, *status][:rows - 1]
 
-    def _loop(self):
+    def _loop(self) -> None:
         start = self.clock()
         while not self.stop.is_set():
             size = shutil.get_terminal_size()
@@ -232,14 +236,14 @@ class Show:
             self.out.flush()
             self.stop.wait(FRAME)
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self.began = self.clock()
         self.repo.on_read = self.reading
         self.out.write("\x1b[?1049h\x1b[?25l")
         self.thread.start()
         return self
 
-    def __exit__(self, kind, *_):
+    def __exit__(self, kind: type[BaseException] | None, *_: object) -> None:
         try:
             if kind is None:
                 self.finished = True
@@ -251,7 +255,7 @@ class Show:
             self.out.flush()
 
 
-def as_color(s, style, columns):
+def as_color(s: Report, style: Style, columns: int) -> str:
     """The report for a color terminal. Same facts as the plain one."""
     tint = {"pass": GREEN, "part": YELLOW, "fail": RED, "n/a": DIM}
     grade = GREEN if s["score"] >= 80 else YELLOW if s["score"] >= 40 else RED

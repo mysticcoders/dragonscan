@@ -125,6 +125,7 @@ score above 49.
     uv venv && uv pip install -e ".[dev]"
     uv run pytest -q
     uv run ruff check .
+    uv run mypy
 
 The rubric is in `dragonscan/checks.py`.
 

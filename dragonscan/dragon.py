@@ -3,6 +3,7 @@ import math
 from dataclasses import dataclass
 from functools import cached_property
 
+RGB = tuple[int, int, int]
 GOLD, EMBER, INK, NIGHT = (255, 214, 64), (226, 92, 8), (90, 24, 0), (18, 18, 18)
 RESET = "\x1b[0m"
 FLAME_WIDTH = 20
@@ -11,14 +12,14 @@ FLAME_WIDTH = 20
 @dataclass(frozen=True)
 class Art:
     """Three grids of the same shape: glyphs, then how much body and how much line each cell holds, from 0 to 9."""
-    eye: tuple
-    mouth: tuple
+    eye: tuple[int, int]
+    mouth: tuple[int, int]
     glyphs: str
     body: str
     ink: str
 
     @cached_property
-    def rows(self):
+    def rows(self) -> list[tuple[str, str, str]]:
         body = self.body.strip("\n").split("\n")
         ink = self.ink.strip("\n").split("\n")
         glyphs = self.glyphs[1:].split("\n")
@@ -26,19 +27,20 @@ class Art:
         return [(g.ljust(width), b, i) for g, b, i in zip(glyphs, body, ink, strict=False)]
 
     @property
-    def width(self):
+    def width(self) -> int:
         return len(self.rows[0][1])
 
     @property
-    def height(self):
+    def height(self) -> int:
         return len(self.rows)
 
 
-def mix(a, b, t):
-    return tuple(int(x + (y - x) * max(0, min(1, t))) for x, y in zip(a, b, strict=True))
+def mix(a: RGB, b: RGB, t: float) -> RGB:
+    t = max(0, min(1, t))
+    return int(a[0] + (b[0] - a[0]) * t), int(a[1] + (b[1] - a[1]) * t), int(a[2] + (b[2] - a[2]) * t)
 
 
-def color(rgb, truecolor, layer=38):
+def color(rgb: RGB, truecolor: bool, layer: int = 38) -> str:
     """The escape code for a foreground (38) or background (48) color, reduced to 256 colors if need be."""
     if truecolor:
         return f"\x1b[{layer};2;{rgb[0]};{rgb[1]};{rgb[2]}m"
@@ -46,7 +48,7 @@ def color(rgb, truecolor, layer=38):
     return f"\x1b[{layer};5;{16 + 36 * r + 6 * g + b}m"
 
 
-def flame(dx, dy, t):
+def flame(dx: int, dy: int, t: float) -> tuple[str, RGB] | None:
     """(glyph, color) for a point `dx` cells in front of the mouth, or None where there's no fire."""
     if dx < 0 or dx >= FLAME_WIDTH:
         return None
@@ -61,12 +63,12 @@ def flame(dx, dy, t):
     return glyph, mix((190, 40, 0), (255, 240, 150), heat)
 
 
-def draw(art, t=None, truecolor=True, colored=True, width=None):
+def draw(art: Art, t: float | None = None, truecolor: bool = True, colored: bool = True, width: int | None = None) -> list[str]:
     """Lines of the dragon. With a time `t` it's a frame of the animation; without one it's a still."""
-    moving = t is not None
+    moving, clock = t is not None, t or 0.0
     full = art.width + (FLAME_WIDTH - 6 if moving else 0)
     width = min(width or full, full)
-    band = (t * 38) % (art.width + 60) - 15 if moving else -99
+    band = (clock * 38) % (art.width + 60) - 15 if moving else -99
     ex, ey = art.eye
     lines = []
     for y, (glyphs, body, ink) in enumerate(art.rows):
@@ -76,7 +78,7 @@ def draw(art, t=None, truecolor=True, colored=True, width=None):
             glyph = glyphs[x] if x < art.width else " "
             fg = bg = None
             if y == ey and abs(x - ex) <= 1:
-                glow = .5 + .5 * math.sin(t * 6) if moving else 1
+                glow = .5 + .5 * math.sin(clock * 6) if moving else 1
                 glyph, fg, bg = "<@>"[x - ex + 1], mix((255, 120, 20), (255, 255, 215), glow), (60, 10, 0)
             elif fill > .35:
                 shine = max(0, 1 - abs(x + y * .6 - band) / 6) * .7
@@ -84,7 +86,7 @@ def draw(art, t=None, truecolor=True, colored=True, width=None):
                 fg, bg = INK, mix(NIGHT, skin, fill)
             elif fill:
                 fg = base
-            elif moving and (spark := flame(x - art.mouth[0], y - art.mouth[1], t)):
+            elif moving and (spark := flame(x - art.mouth[0], y - art.mouth[1], clock)):
                 glyph, fg = spark
             style = ((color(fg, truecolor) if fg else "") + (color(bg, truecolor, 48) if bg else "")) if colored else ""
             if style != last:
@@ -95,7 +97,7 @@ def draw(art, t=None, truecolor=True, colored=True, width=None):
     return lines
 
 
-def pick(columns, rows):
+def pick(columns: int, rows: int) -> Art | None:
     """The largest dragon that fits, or None."""
     return next((a for a in (LARGE, SMALL) if a.width <= columns and a.height <= rows), None)
 

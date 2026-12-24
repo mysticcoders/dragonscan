@@ -7,10 +7,11 @@ Scores a git repository's readiness for AI coding agents, from 0 to 100. Python 
 - All tests: `python3 -m pytest -q`
 - One test: `python3 -m pytest -q -k test_stale_references`
 - Lint: `ruff check .`
+- Type check: `mypy`
 - Install dev tools: `uv venv && uv pip install -e ".[dev]"`
 - Scan this repo: `python3 -m dragonscan . --yes`
 
-Before you finish a change, run the tests and lint, then scan this repo.
+Before you finish a change, run the tests, lint and type check, then scan this repo.
 
 ## Rules that must not break
 

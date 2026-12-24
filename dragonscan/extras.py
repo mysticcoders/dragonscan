@@ -9,10 +9,14 @@ import statistics
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from .checks import Check, grade
+from .repo import Repo
 
 TEST_MINUTES = 10
 
@@ -21,14 +25,14 @@ class Unavailable(Exception):
     pass
 
 
-def github_name(repo):
+def github_name(repo: Repo) -> str | None:
     """OWNER/NAME if the origin remote is on github.com, else None. Reads local git config only."""
     url = repo._git("config", "--get", "remote.origin.url", ok=(0, 1)).strip()
     m = re.fullmatch(r"(?:https://(?:[^@/\s]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([\w-]+)/([\w.-]+?)(?:\.git)?/?", url)
     return f"{m[1]}/{m[2]}" if m and m[2] not in (".", "..") else None
 
 
-def gh_get(path):
+def gh_get(path: str) -> Any:
     """One read-only GitHub API request. Runs outside the scanned repo so its config has no say.
 
     Only the status code is kept from an error, because the text could include proxy credentials.
@@ -48,7 +52,7 @@ def gh_get(path):
         raise Unavailable("gh returned something that isn't JSON") from e
 
 
-def attempt(path, get):
+def attempt(path: str, get: Callable[[str], Any]) -> tuple[Any, str | None]:
     """(answer, None) or (None, reason)."""
     try:
         return get(path), None
@@ -56,7 +60,7 @@ def attempt(path, get):
         return None, str(e)
 
 
-def github_checks(name, get=None):
+def github_checks(name: str, get: Callable[[str], Any] | None = None) -> list[Check]:
     """Branch protection, required review and CI results. Anything GitHub won't tell us is left unscored."""
     get, A = get or gh_get, "guardrails"
     info, why = attempt(f"repos/{name}", get)
@@ -103,12 +107,12 @@ def github_checks(name, get=None):
     return out
 
 
-def run_minutes(run):
+def run_minutes(run: dict[str, Any]) -> float:
     start, end = (datetime.fromisoformat(run[k].replace("Z", "+00:00")) for k in ("run_started_at", "updated_at"))
     return (end - start).total_seconds() / 60
 
 
-def suggest_tests(repo):
+def suggest_tests(repo: Repo) -> str | None:
     """The likeliest test command, or None. The user sees it before it runs.
 
     Only looks at the repo's root, where the command runs. From a missing or nested file, these tools could search
@@ -126,7 +130,7 @@ def suggest_tests(repo):
     return None
 
 
-def stop(process):
+def stop(process: subprocess.Popen[bytes]) -> None:
     """End a test run and everything it started."""
     try:
         if hasattr(os, "killpg"):
@@ -138,7 +142,7 @@ def stop(process):
     process.wait()
 
 
-def test_run_checks(root, command, seconds=TEST_MINUTES * 60):
+def test_run_checks(root: Path, command: str, seconds: float = TEST_MINUTES * 60) -> list[Check]:
     """Run the approved command once and score whether it passed and how long it took.
 
     The output is thrown away, because failing tests often print credentials.
@@ -163,5 +167,5 @@ def test_run_checks(root, command, seconds=TEST_MINUTES * 60):
                   f"Took {took:.0f} seconds" if code == 0 else "Not judged, because the run failed")]
 
 
-def gh_installed():
+def gh_installed() -> bool:
     return shutil.which("gh") is not None

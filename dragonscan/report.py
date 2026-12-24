@@ -2,8 +2,11 @@ import dataclasses
 import json
 import re
 from html import escape
+from typing import Any
 
-from .checks import AREAS
+from .checks import AREAS, Check
+
+Report = dict[str, Any]  # what `scan` returns
 
 NOTE = ("This is a point-in-time readiness check, not a security assessment. "
         "Weights and thresholds are provisional.")
@@ -18,23 +21,23 @@ CONTACT = "Want professionals to take a look? Mystic Coders can help you decide 
 UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]")
 
 
-def clean(text):
+def clean(text: object) -> str:
     """Neutralize control and text-direction characters, so a scanned repo can't take over the terminal."""
     return UNSAFE.sub("?", str(text))
 
 
-def e(text):
+def e(text: object) -> str:
     """Text that's safe inside HTML, without control characters."""
     return escape(clean(text))
 
 
-def install_hint(s):
+def install_hint(s: Report) -> str:
     """How to get tools whose checks were skipped because they're missing, or "" if none were."""
     missing = any(x.status == "skipped" and "isn't installed" in x.evidence for x in s["risks"])
     return f"To include missing tools, see {INSTALL}" if missing else ""
 
 
-def receipt(s):
+def receipt(s: Report) -> str:
     """What the scan really read, and what the user withheld."""
     line = f"Read {s['read']['files']:,} files and {s['read']['commits']:,} commit messages."
     if n := s["read"]["skipped"]:
@@ -50,30 +53,30 @@ def receipt(s):
     return line
 
 
-def mark(c):
+def mark(c: Check) -> str:
     return "n/a" if c.ratio is None else "pass" if c.ratio >= .8 else "part" if c.ratio >= .3 else "fail"
 
 
-def gap_count(s):
+def gap_count(s: Report) -> int:
     """How many separate problems fell short. Checks that fail for one shared reason count once."""
     return len({c.root or c.name for c in s["checks"] if mark(c) in ("part", "fail")})
 
 
-def gaps(s):
+def gaps(s: Report) -> str:
     n = gap_count(s)
     risks = sum(x.status == "found" for x in s["risks"])
     parts = [f"{k} {word if k == 1 else word + 's'}" for k, word in ((n, "gap"), (risks, "risk")) if k]
     return f"This scan found {' and '.join(parts)}." if parts else ""
 
 
-def as_json(s):
+def as_json(s: Report) -> str:
     d = dict(s, note=NOTE, contact=SITE, gaps=gap_count(s))
     d["checks"] = [{k: v for k, v in dataclasses.asdict(c).items() if k != "root"} | {"status": mark(c)} for c in s["checks"]]
     d["risks"] = [dataclasses.asdict(x) for x in s["risks"]]
     return json.dumps(d, indent=2, ensure_ascii=True)
 
 
-def as_text(s):
+def as_text(s: Report) -> str:
     out = [f"\nDragonscan: {clean(s['repo'])}", f"Overall {s['score']}/100  {s['level']}", OVERALL]
     if s["cap"]:
         out.append(s["cap"])
@@ -116,7 +119,7 @@ code{font:.85rem/1.5 ui-monospace,monospace}ul.files{list-style:none;padding:0;m
 WORD = {"pass": "Pass", "part": "Partial", "fail": "Fail", "n/a": "N/A"}
 
 
-def as_html(s):
+def as_html(s: Report) -> str:
     bars = "".join(
         f'<div class="area"><span>{e(a["title"])}</span><div class="track"><div class="fill" style="width:{a["score"] or 0}%"></div></div>'
         f'<span class="num">{"n/a" if a["score"] is None else a["score"]}</span></div>' for a in s["areas"].values())

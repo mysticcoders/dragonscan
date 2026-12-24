@@ -2,17 +2,19 @@ import argparse
 import shlex
 import shutil
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import TextIO
 
-from .checks import scan
+from .checks import Step, scan
 from .extras import TEST_MINUTES, gh_installed, github_checks, github_name, suggest_tests, test_run_checks
 from .repo import SCOPES, GitFailed, NotARepo, Repo
 from .report import as_html, as_json, as_text, clean
-from .risks import dependency_risk, installed, lockfiles, secret_risk, skipped
+from .risks import Risk, dependency_risk, installed, lockfiles, secret_risk, skipped
 from .ui import TOOLS, Declined, Show, Style, as_color, ask_dependencies, ask_github, ask_scopes, ask_secrets, ask_tests, ask_to_list, banner, tell_missing
 
 
-def scope_list(value):
+def scope_list(value: str) -> list[str]:
     """Parse --allow, refusing unknown names so a typo can't quietly change what's read."""
     names = [x.strip() for x in value.split(",") if x.strip()]
     unknown = [x for x in names if x not in SCOPES]
@@ -21,7 +23,7 @@ def scope_list(value):
     return names
 
 
-def parser():
+def parser() -> argparse.ArgumentParser:
     scopes = "\n".join(f"  {k:8} {v.reads}" for k, v in SCOPES.items())
     tools = "\n".join(f"  {k:12} {license_:11} {maker}" for k, (maker, license_) in TOOLS.items())
     p = argparse.ArgumentParser(
@@ -47,7 +49,7 @@ def parser():
     return p
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     """Exit codes: 0 done, 1 below --min, 2 couldn't scan or permission refused, 130 interrupted."""
     a = parser().parse_args(argv)
     err = sys.stderr
@@ -67,12 +69,14 @@ def main(argv=None):
         return 130
 
 
-def optional_tools(a, repo, asking, err, style):
+def optional_tools(a: argparse.Namespace, repo: Repo, asking: bool, err: TextIO, style: Style) -> tuple[list[str], list[Risk]]:
     """(scanners to run, notes on the ones that won't). Each needs a flag or a yes, and missing ones are never installed."""
     files = lockfiles(repo)
     if a.dependencies and not files:
         print("dragonscan: skipping --dependencies, because I found no dependency files", file=err)
-    choices = [("Secrets", "gitleaks", a.secrets, "Finds leaked passwords and keys.", lambda: ask_secrets(sys.stdin, err, style))]
+    choices: list[tuple[str, str, bool, str, Callable[[], bool]]] = [
+        ("Secrets", "gitleaks", a.secrets, "Finds leaked passwords and keys.", lambda: ask_secrets(sys.stdin, err, style)),
+    ]
     if files:
         choices.append(("Dependencies", "osv-scanner", a.dependencies, "Finds packages with known vulnerabilities.",
                         lambda: ask_dependencies(files, sys.stdin, err, style)))
@@ -93,7 +97,7 @@ def optional_tools(a, repo, asking, err, style):
     return run, notes
 
 
-def optional_steps(a, repo, asking, err, style):
+def optional_steps(a: argparse.Namespace, repo: Repo, asking: bool, err: TextIO, style: Style) -> tuple[str | None, str | None]:
     """(GitHub repo, test command) the user approved by flag or answer. Each is None unless approved."""
     name = github_name(repo) if a.github or (asking and gh_installed()) else None
     if a.github and not name:
@@ -108,7 +112,7 @@ def optional_steps(a, repo, asking, err, style):
     return name, command
 
 
-def run(a, err):
+def run(a: argparse.Namespace, err: TextIO) -> int:
     asking = not (a.yes or a.allow)
     if a.test_command is not None:
         try:
@@ -129,7 +133,7 @@ def run(a, err):
     repo.allow(ask_scopes(repo, sys.stdin, err, style) if asking else a.allow or SCOPES)
     tools, notes = optional_tools(a, repo, asking, err, style)
     name, command = optional_steps(a, repo, asking, err, style)
-    extras = []
+    extras: list[Step] = []
     if "gitleaks" in tools:
         extras.append(("Looking for secrets with gitleaks", lambda: [secret_risk(repo)]))
     if "osv-scanner" in tools:
