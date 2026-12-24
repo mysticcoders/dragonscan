@@ -26,6 +26,7 @@ TEST_CMD = re.compile(r"\b(pytest|unittest|tox|jest|vitest|mocha|playwright test
 LINT_CMD = re.compile(r"\b(eslint|biome|prettier|ruff|flake8|pylint|black|mypy|pyright|ktlint\w*|detekt|spotless\w*|"
                       r"checkstyle\w*|swiftlint|swift-format|swiftformat|clippy|cargo fmt|rustfmt|gofmt|golangci-lint|"
                       r"rubocop|shellcheck|tsc|pre-commit)\b", re.I)
+QUIET = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'|#[^\n]*")  # strings and comments
 ROOT_DOCS = r"^(README|CONTRIBUTING)(\.\w+)?$"
 INSTALL = re.compile(r"\b((pip3?|pipx|uv|npm|pnpm|yarn|bun|brew|apt|apt-get|gem|cargo|poetry|pdm|conda|go|dnf|apk|choco)"
                      r"(\s+-\S+)*(\s+(pip|tool|global))?\s+(install|add)|npm\s+(ci|i))\b[^\n;&|`]*", re.I)
@@ -103,6 +104,61 @@ def pull_request_trigger(r: Repo) -> bool:
     return False
 
 
+def typed_functions(text: str) -> tuple[int, int]:
+    """(functions with type annotations, all functions) in Python source, read as text and never parsed or run.
+
+    A function counts as annotated if it says what it returns or has a colon directly in its parameter list. Colons
+    inside strings, comments, brackets and lambdas don't count.
+    """
+    typed = total = 0
+    for m in re.finditer(r"^[ \t]*(?:async[ \t]+)?def[ \t]+\w+", text, re.M):
+        total += 1
+        signature = QUIET.sub("", text[m.end():m.end() + 4000])
+        depth, annotated, in_lambda = 0, False, False
+        for token in re.finditer(r"[()\[\]{}:,]|->|\blambda\b", signature):
+            t = token[0]
+            if t in "([{":
+                depth += 1
+            elif t in ")]}":
+                depth -= 1
+            elif t == "->" and depth == 0:
+                annotated = True
+            elif t == "lambda":
+                in_lambda = True
+            elif t == "," and depth == 1:
+                in_lambda = False
+            elif t == ":" and depth == 0:
+                break
+            elif t == ":" and depth == 1 and not in_lambda and "(" in signature[:token.start()]:
+                annotated = True
+        typed += annotated
+    return typed, total
+
+
+def static_types(r: Repo) -> tuple[float | None, str]:
+    """Share of source lines that a type checker can really check, and the evidence.
+
+    Python counts by how many functions are annotated, and only if a checker is configured. A config on its own proves
+    nothing, because checkers skip functions without annotations.
+    """
+    scope = sum(r.loc(f) for f in r.source if not f.endswith(".sh"))
+    if not scope:
+        return None, "No source files to type check"
+    lines: float = sum(r.loc(f) for f in r.source if PurePosixPath(f).suffix.lower() in TYPED)
+    python = [f for f in r.source if f.endswith(".py")]
+    note = ""
+    if python:
+        configured = bool(r.match(r"^(\.?mypy\.ini|pyrightconfig\.json|ty\.toml|pyrefly\.toml)$")) or any(
+            re.search(r"^\[tool\.(mypy|pyright|basedpyright|ty|pyrefly)\b", r.text(f), re.M) for f in r.match(r"(^|/)pyproject\.toml$"))
+        counts = [typed_functions(r.text(f)) for f in python]
+        typed, total = sum(a for a, _ in counts), sum(b for _, b in counts)
+        if configured:
+            lines += sum(map(r.loc, python)) * (typed / total if total else 1)
+        note = f"; {typed:,} of {total:,} Python functions have type annotations" if total else ""
+        note += "" if configured else ", but no Python type checker is configured" if typed else "; no Python type checker is configured"
+    return lines / scope, f"{pct(lines / scope)} of source lines can be type checked{note}"
+
+
 # ---- verify -------------------------------------------------------------
 def verify(r: Repo) -> Iterator[Check]:
     A = "verify"
@@ -126,14 +182,8 @@ def verify(r: Repo) -> Iterator[Check]:
     yield Check(A, "Automated tests", 10, None if not src else min(1.0, ratio / .4),
                 f"{counted}; {tst:,} test lines for {src:,} source lines ({pct(ratio)})")
 
-    typed = sum(r.loc(f) for f in r.source if PurePosixPath(f).suffix.lower() in TYPED)
-    pyl = sum(r.loc(f) for f in r.source if f.endswith(".py"))
-    if pyl and (r.match(r"^(mypy\.ini|pyrightconfig\.json)$") or
-                any(re.search(r"\[tool\.(mypy|pyright)", r.text(f)) for f in r.match(r"(^|/)pyproject\.toml$"))):
-        typed += pyl
-    scope = sum(r.loc(f) for f in r.source if not f.endswith(".sh"))
-    yield Check(A, "Static types", 4, typed / scope if scope else None,
-                f"{pct(typed / scope) if scope else '0%'} of source lines are statically type-checked languages or config")
+    checked, evidence = static_types(r)
+    yield Check(A, "Static types", 4, checked, evidence)
 
     cfg = r.match(r"(^|/)(\.?eslint(rc|\.config)[^/]*|biome\.jsonc?|\.prettierrc[^/]*|\.?ruff\.toml|\.flake8|"
                   r"\.swiftlint\.yml|\.swift-?format|detekt[^/]*\.yml|\.golangci\.ya?ml|\.?rustfmt\.toml|"

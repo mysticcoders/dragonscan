@@ -21,6 +21,6 @@ Any AI coding tool is fine. So far, most of the code has been written with Claud
 
 ## What to say in a pull request
 
-- Which AI tools you used, if any.
+- Which AI tools you used, if any. Commits written with one say so, such as "Generated with Claude Code".
 - How you checked that the change works. "The AI said so" isn't a check.
 - Every fix needs a test that fails without it.

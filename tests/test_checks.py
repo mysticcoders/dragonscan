@@ -1,7 +1,7 @@
 """Scores that used to be wrong, and near misses that must keep working."""
 import pytest
 
-from dragonscan.checks import documented_tasks, nested_share, scan, stale_references
+from dragonscan.checks import documented_tasks, nested_share, scan, stale_references, typed_functions
 from dragonscan.repo import Repo, parse_just, parse_make
 
 WORKFLOW = ".github/workflows/ci.yml"
@@ -206,3 +206,45 @@ def test_area_weights_and_scores_stay_in_range(make):
     s = scan(Repo(make({"a.py": "x = 1\n", "README.md": "x\n"})))
     assert sum(a["weight"] for a in s["areas"].values()) == 100
     assert all(c.ratio is None or 0 <= c.ratio <= 1 for c in s["checks"]) and 0 <= s["score"] <= 100
+
+
+STRICT = "[tool.mypy]\nstrict = true\n"
+
+
+@pytest.mark.parametrize("source,expected", [
+    ("def a(x):\n    return x\n", (0, 1)),
+    ("def a(x: int):\n    return x\n", (1, 1)),
+    ("def a() -> int:\n    return 1\n", (1, 1)),
+    ("def a():\n    pass\nasync def b(x: int) -> None:\n    pass\n", (1, 2)),
+    ("class A:\n    def __init__(self, x: int):\n        pass\n    def b(self):\n        pass\n", (1, 2)),
+    ("def a(\n    x: int,\n    y: str = ')',\n) -> dict[str, int]:\n    pass\n", (1, 1)),
+    ("def a(x={'k': 1}, y=lambda z: z, w=[1][0:1], v='a: b'):\n    pass\n", (0, 1)),
+    ("def a(x  # note: this\n      ):\n    pass\n", (0, 1)),
+    ("def a[T](x: T) -> T:\n    return x\n", (1, 1)),
+    ("def a(x", (0, 1)), ("x = 1\n", (0, 0)), ("", (0, 0))])
+def test_typed_functions(source, expected):
+    assert typed_functions(source) == expected
+
+
+@pytest.mark.parametrize("files,expected", [
+    ({"a.py": "def a(x):\n    return x\n", "pyproject.toml": STRICT}, 0),
+    ({"a.py": "def a(x: int) -> int:\n    return x\n", "pyproject.toml": STRICT}, 1),
+    ({"a.py": "def a(x: int) -> int:\n    return x\ndef b(y):\n    return y\n", "pyproject.toml": STRICT}, .5),
+    ({"a.py": "def a(x: int) -> int:\n    return x\n"}, 0),
+    ({"a.py": "x = 1\n", "pyproject.toml": STRICT}, 1),
+    ({"a.py": "def a() -> int:\n    return 1\n", "ty.toml": ""}, 1),
+    ({"a.py": "def a() -> int:\n    return 1\n", ".mypy.ini": ""}, 1),
+    ({"a.ts": "const a = 1\n"}, 1),
+    ({"a.js": "const a = 1\n"}, 0),
+    ({"a.ts": "const a = 1\nconst b = 2\n", "b.py": "def a(x):\n    return x\n", "pyproject.toml": STRICT}, .5)])
+def test_static_types_needs_types_not_just_a_config(make, files, expected):
+    assert check(make(files), "Static types").ratio == expected
+
+
+def test_static_types_evidence_says_what_was_counted(make):
+    untyped = {"a.py": "def a(x):\n    return x\n"}
+    assert "0 of 1 Python functions have type annotations" in check(make({**untyped, "pyproject.toml": STRICT}), "Static types").evidence
+
+
+def test_static_types_says_when_no_checker_is_configured(make):
+    assert "no Python type checker is configured" in check(make({"a.py": "def a() -> int:\n    return 1\n"}), "Static types").evidence
