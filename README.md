@@ -33,18 +33,25 @@ installing.
 
 `--no-animation` skips the dragon animation. `--plain` also turns off color, as does setting `NO_COLOR`.
 
-## Use it inside Claude Code
+## Use it inside your AI agent
 
-Claude can run Dragonscan for you, explain the results and offer to help fix them. Install the plugin:
+Your agent can run Dragonscan, explain the results and offer to help fix them.
 
-    /plugin install dragonscan --marketplace mysticcoders/dragonscan
+| Agent | Install | Run |
+|---|---|---|
+| Claude Code | `/plugin install dragonscan --marketplace mysticcoders/dragonscan` | `/dragonscan:dragonscan` |
+| Codex | `codex plugin marketplace add mysticcoders/dragonscan`, then `codex plugin add dragonscan@mystic-coders` | `$dragonscan` |
+| Antigravity | Copy the skill file to `~/.gemini/config/skills/dragonscan/SKILL.md` | `/dragonscan` |
 
-Then type `/dragonscan:dragonscan`. For the shorter `/dragonscan`, copy
-[the skill file](https://github.com/mysticcoders/dragonscan/blob/main/plugins/dragonscan/skills/dragonscan/SKILL.md) to
-`~/.claude/skills/dragonscan/SKILL.md` instead.
+They all use the same
+[skill file](https://github.com/mysticcoders/dragonscan/blob/main/plugins/dragonscan/skills/dragonscan/SKILL.md). It's
+tested in Claude Code and Codex. The Antigravity steps follow Google's documentation and haven't been tested yet. For the
+shorter `/dragonscan` in Claude Code, copy the file to `~/.claude/skills/dragonscan/SKILL.md` instead of installing the
+plugin.
 
-Claude asks you what it may include, and Claude Code still asks before it runs the command. Dragonscan itself sends
-nothing by default, but Claude reads the report, so scores, file names and short quotes from your repo go to Anthropic.
+The agent asks you what it may include, and still needs your approval to run the command, unless you've already allowed
+it. Dragonscan itself sends nothing by default, but the agent reads the report, so scores, file names and short quotes from
+your repo go to the company that runs your AI.
 
 ## It asks first
 
