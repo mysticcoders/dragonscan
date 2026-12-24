@@ -45,6 +45,8 @@ to read, and none of the extras.
 - For tests, use `--run-tests --test-command "COMMAND"` with the command they approved.
 - If `uvx` is missing but `dragonscan` is installed, run `dragonscan` with the same options. If neither is there, point
   them to https://dragonscan.ai/#install, and don't install anything unless they ask.
+- `uvx` downloads Dragonscan from PyPI. If a sandbox blocks that, use the normal approval request to run this one command
+  outside it. Never turn the sandbox off, or change its settings.
 - If it fails, show the real error. Never estimate a score or fill in results yourself.
 
 ## 3. Explain the results

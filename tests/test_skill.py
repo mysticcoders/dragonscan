@@ -47,3 +47,10 @@ def test_plugin_files_agree():
     plugin = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text("utf-8"))
     assert market["name"] == plugin["name"] == "dragonscan" and market["description"] == plugin["description"]
     assert (ROOT / market["source"]).resolve() == PLUGIN.resolve()
+
+
+def test_it_fits_the_limits_other_agents_set():
+    """The shared Agent Skills standard caps the description, and Antigravity truncates long files."""
+    description = re.search(r"^description: (.*)$", FRONT, re.M)[1]
+    assert len(description) <= 1024 and len(SKILL.encode()) < 24_000 and len(SKILL.splitlines()) < 500
+    assert "Never turn the sandbox off" in SKILL

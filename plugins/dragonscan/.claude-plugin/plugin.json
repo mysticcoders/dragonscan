@@ -1,7 +1,7 @@
 {
   "name": "dragonscan",
   "description": "Scores how ready a codebase is for AI coding agents, and suggests where to start. Asks before it reads.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": { "name": "Mystic Coders", "url": "https://mysticcoders.com" },
   "homepage": "https://dragonscan.ai",
   "repository": "https://github.com/mysticcoders/dragonscan",
