@@ -33,6 +33,19 @@ installing.
 
 `--no-animation` skips the dragon animation. `--plain` also turns off color, as does setting `NO_COLOR`.
 
+## Use it inside Claude Code
+
+Claude can run Dragonscan for you, explain the results and offer to help fix them. Install the plugin:
+
+    /plugin install dragonscan --marketplace mysticcoders/dragonscan
+
+Then type `/dragonscan:dragonscan`. For the shorter `/dragonscan`, copy
+[the skill file](https://github.com/mysticcoders/dragonscan/blob/main/plugins/dragonscan/skills/dragonscan/SKILL.md) to
+`~/.claude/skills/dragonscan/SKILL.md` instead.
+
+Claude asks you what it may include, and Claude Code still asks before it runs the command. Dragonscan itself sends
+nothing by default, but Claude reads the report, so scores, file names and short quotes from your repo go to Anthropic.
+
 ## It asks first
 
 Dragonscan asks before it lists your files, then asks about each kind of content separately. It shows how

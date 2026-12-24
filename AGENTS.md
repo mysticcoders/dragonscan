@@ -33,6 +33,8 @@ People run this on private code, so these are promises to them:
   check needs a new kind of file, add it to the plan and describe it in `SCOPES`.
 - A check whose scope was refused is `None`, never a failure. List what it needs in `NEEDS`.
 - Escape everything from the scanned repo in HTML output with `e()`, and in terminal output with `clean()`.
+- The agent skill in `plugins/` must ask the user what Dragonscan may read, say that the AI's provider will see the report,
+  and never pre-approve its own commands. Keep it in step with the flags. Give it a new version when it changes.
 - Never bundle, download or install a third-party tool. List any tool it can run, with its license, in `TOOLS` in
   `dragonscan/ui.py` and in the README table, and name both in its permission panel.
 - Add no runtime dependencies. Development tools go in the `dev` extra.
