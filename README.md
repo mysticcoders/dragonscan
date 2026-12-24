@@ -41,13 +41,12 @@ Your agent can run Dragonscan, explain the results and offer to help fix them.
 |---|---|---|
 | Claude Code | `/plugin install dragonscan --marketplace mysticcoders/dragonscan` | `/dragonscan:dragonscan` |
 | Codex | `codex plugin marketplace add mysticcoders/dragonscan`, then `codex plugin add dragonscan@mystic-coders` | `$dragonscan` |
-| Antigravity | Copy the skill file to `~/.gemini/config/skills/dragonscan/SKILL.md` | `/dragonscan` |
+| Antigravity | `agy plugin install https://github.com/mysticcoders/dragonscan` | `/dragonscan` |
 
 They all use the same
 [skill file](https://github.com/mysticcoders/dragonscan/blob/main/plugins/dragonscan/skills/dragonscan/SKILL.md). It's
-tested in Claude Code and Codex. The Antigravity steps follow Google's documentation and haven't been tested yet. For the
-shorter `/dragonscan` in Claude Code, copy the file to `~/.claude/skills/dragonscan/SKILL.md` instead of installing the
-plugin.
+tested in the command-line versions of all three. For the shorter `/dragonscan` in Claude Code, copy the file to
+`~/.claude/skills/dragonscan/SKILL.md` instead of installing the plugin.
 
 The agent asks you what it may include, and still needs your approval to run the command, unless you've already allowed
 it. Dragonscan itself sends nothing by default, but the agent reads the report, so scores, file names and short quotes from
