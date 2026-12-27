@@ -10,8 +10,23 @@ from .checks import Step, scan
 from .extras import TEST_MINUTES, gh_installed, github_checks, github_name, suggest_tests, test_run_checks
 from .repo import SCOPES, GitFailed, NotARepo, Repo
 from .report import as_html, as_json, as_text, clean
-from .risks import Risk, dependency_risk, installed, lockfiles, secret_risk, skipped
-from .ui import TOOLS, Declined, Show, Style, as_color, ask_dependencies, ask_github, ask_scopes, ask_secrets, ask_tests, ask_to_list, banner, tell_missing
+from .risks import Risk, dependency_risk, installed, lockfiles, secret_risk, skipped, workflow_files, workflow_risk
+from .ui import (
+    TOOLS,
+    Declined,
+    Show,
+    Style,
+    as_color,
+    ask_dependencies,
+    ask_github,
+    ask_scopes,
+    ask_secrets,
+    ask_tests,
+    ask_to_list,
+    ask_workflows,
+    banner,
+    tell_missing,
+)
 
 
 def scope_list(value: str) -> list[str]:
@@ -30,7 +45,7 @@ def parser() -> argparse.ArgumentParser:
         prog="dragonscan", formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Is your codebase ready for AI agents? Asks before it reads. Contacts GitHub or runs your tests only if you say so.",
         epilog=f"what it can read, besides the names of tracked files:\n{scopes}\n\n"
-               "--yes and --allow never include --github, --secrets, --dependencies or --run-tests.\n\n"
+               "--yes and --allow never include --github, --secrets, --dependencies, --workflows or --run-tests.\n\n"
                f"open source tools it can run, using your installed copy (none are included):\n{tools}")
     p.add_argument("path", nargs="?", default=".")
     consent = p.add_mutually_exclusive_group()
@@ -39,6 +54,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--github", action="store_true", help="look up branch protection and CI runs with your gh sign-in")
     p.add_argument("--secrets", action="store_true", help="look for committed secrets with gitleaks, in all files and history")
     p.add_argument("--dependencies", action="store_true", help="check for vulnerable packages with osv-scanner; downloads public data")
+    p.add_argument("--workflows", action="store_true", help="check GitHub workflows for security problems with zizmor, offline")
     p.add_argument("--run-tests", action="store_true", help=f"run the repo's tests once, for up to {TEST_MINUTES} minutes; only for repos you trust")
     p.add_argument("--test-command", metavar="CMD", help="the command --run-tests uses, instead of the detected one")
     p.add_argument("--json", action="store_true", help="print JSON instead of text")
@@ -80,6 +96,12 @@ def optional_tools(a: argparse.Namespace, repo: Repo, asking: bool, err: TextIO,
     if files:
         choices.append(("Dependencies", "osv-scanner", a.dependencies, "Finds packages with known vulnerabilities.",
                         lambda: ask_dependencies(files, sys.stdin, err, style)))
+    workflows = workflow_files(repo)
+    if a.workflows and not workflows:
+        print("dragonscan: skipping --workflows, because I found no GitHub workflows", file=err)
+    if workflows:
+        choices.append(("Workflows", "zizmor", a.workflows, "Finds unsafe steps in GitHub workflows.",
+                        lambda: ask_workflows(workflows, sys.stdin, err, style)))
     missing = [c for c in choices if not installed(c[1])]
     if asking and missing:
         tell_missing([(tool, why) for _, tool, _, why, _ in missing], err, style)
@@ -138,6 +160,8 @@ def run(a: argparse.Namespace, err: TextIO) -> int:
         extras.append(("Looking for secrets with gitleaks", lambda: [secret_risk(repo)]))
     if "osv-scanner" in tools:
         extras.append(("Checking dependencies with osv-scanner", lambda: [dependency_risk(repo)]))
+    if "zizmor" in tools:
+        extras.append(("Checking workflows with zizmor", lambda: [workflow_risk(repo)]))
     if notes:
         extras.append(("Finishing up", lambda: notes))
     if name:

@@ -1,7 +1,7 @@
-"""Risks worth knowing about that aren't agent readiness, so they never change the score.
+"""Risks worth knowing about, which never change the score.
 
-Knowledge risk comes from git history. Secrets and vulnerable dependencies come from Gitleaks and OSV-Scanner, which
-run only after a separate yes, and only if they're already installed.
+Knowledge risk comes from git history. Secrets, vulnerable dependencies and unsafe workflows come from Gitleaks,
+OSV-Scanner and zizmor, which run only after a separate yes, and only if they're already installed.
 """
 import json
 import shutil
@@ -149,16 +149,62 @@ def dependency_risk(repo: Repo) -> Risk:
     except ToolFailed as e:
         return Risk("Dependencies", "unknown", str(e))
     worst: dict[str, float] = {}
+    by_file: dict[str, dict[str, float]] = {}
     for result in found.get("results") or []:
+        name = local_name(repo, result.get("source", {}).get("path", ""))
         for p in result.get("packages") or []:
             scores = [float(g.get("max_severity") or 0) for g in p.get("groups") or []]
             if scores:
                 key = f"{p['package']['name']} {p['package']['version']}"
                 worst[key] = max(worst.get(key, 0), *scores)
+                here = by_file.setdefault(name, {})
+                here[key] = max(here.get(key, 0), *scores)
     read = plural(len(locks), "dependency file")
     if not worst:
         return Risk("Dependencies", "clear", f"No known vulnerabilities found in {read}")
     severe = sum(x >= 7 for x in worst.values())
-    listed = sorted(worst, key=worst.__getitem__, reverse=True)[:8]
-    return Risk("Dependencies", "found", f"{plural(len(worst), 'package')} with known vulnerabilities, {severe} rated high or critical, in {read}",
-                [f"{x} (severity {worst[x]:g} of 10)" if worst[x] else f"{x} (no severity given)" for x in listed])
+    details = []
+    for name, here in sorted(by_file.items(), key=lambda x: (-max(x[1].values()), -len(x[1]), x[0])):
+        top = max(here, key=here.__getitem__)
+        details.append(f"{name}: {plural(len(here), 'package')}, worst is {top} ({f'severity {here[top]:g} of 10' if here[top] else 'no severity given'})")
+    return Risk("Dependencies", "found", f"{plural(len(worst), 'package')} with known vulnerabilities, {severe} rated high or critical, "
+                f"in {len(by_file)} of {read}", details[:8])
+
+
+def local_name(repo: Repo, path: str) -> str:
+    """A scanner's absolute path as a path inside the repo."""
+    try:
+        return Path(path).relative_to(repo.root).as_posix()
+    except ValueError:
+        return path or "unknown file"
+
+
+def workflow_files(repo: Repo) -> list[str]:
+    """GitHub workflows and actions that zizmor can check."""
+    return [f for f in repo.match(r"^\.github/workflows/[^/]+\.ya?ml$|(^|/)action\.ya?ml$") if not SKIP.search(f) and repo.inside(f)]
+
+
+def workflow_risk(repo: Repo) -> Risk:
+    """Security problems in GitHub workflows, from zizmor in its offline mode. Leaves out low severity and low confidence."""
+    files = workflow_files(repo)
+    try:
+        found = run_tool(["zizmor", "--offline", "--quiet", "--format", "json", *(str(repo.root / f) for f in files)], (0, 11, 12, 13, 14)) or []
+    except ToolFailed as e:
+        return Risk("Workflows", "unknown", str(e))
+    kinds: dict[str, list[str]] = defaultdict(list)
+    high = set()
+    for x in found:
+        level = x["determinations"]
+        if x.get("ignored") or level["severity"] not in ("Medium", "High") or level["confidence"] not in ("Medium", "High"):
+            continue
+        place: dict[str, str] = next((y["symbolic"]["key"].get("Local", {}) for y in x.get("locations") or [] if y["symbolic"].get("kind") == "Primary"), {})
+        kinds[x["desc"]].append(local_name(repo, place.get("verbatim_path") or place.get("given_path") or ""))
+        if level["severity"] == "High":
+            high.add(x["desc"])
+    read = plural(len(files), "GitHub workflow file")
+    hidden = " Its zizmor config may hide some findings." if repo.match(r"^(\.github/)?zizmor\.ya?ml$") else ""
+    if not kinds:
+        return Risk("Workflows", "clear", f"No likely security problems found in {read}.{hidden}")
+    details = [f"{desc}: {plural(len(where), 'place')}, in {', '.join(sorted(set(where))[:3])}"
+               for desc, where in sorted(kinds.items(), key=lambda x: (x[0] not in high, -len(x[1])))]
+    return Risk("Workflows", "found", f"{plural(len(kinds), 'kind')} of security problem in {read}, {len(high)} rated high.{hidden}", details[:8])

@@ -21,7 +21,7 @@ People run this on private code, so these are promises to them:
   command and says yes, or passes `--run-tests`. Otherwise parse files as text.
 - Never make a network call or send telemetry, with one exception: read-only `gh api` requests, after a yes or `--github`.
 - `--yes` and `--allow` must never turn on either exception. Both live in `dragonscan/extras.py` and nowhere else.
-- Gitleaks and OSV-Scanner run only after their own yes or flag, only if installed, and only through `run_tool` in
+- Gitleaks, OSV-Scanner and zizmor run only after their own yes or flag, only if installed, and only through `run_tool` in
   `dragonscan/risks.py`. Never show, save or log a secret, or a tool's error text. Never send package names.
 - Never keep or show the output of the user's tests. Report the exit code and time only.
 - Risks never change the score. Knowledge risk counts people and never names them.

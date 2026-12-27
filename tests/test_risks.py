@@ -12,7 +12,7 @@ from dragonscan import cli, risks
 from dragonscan.checks import scan
 from dragonscan.repo import Repo
 from dragonscan.report import INSTALL, as_html, as_json, as_text
-from dragonscan.risks import Risk, ToolFailed, dependency_risk, knowledge_risk, lockfiles, secret_risk, skipped
+from dragonscan.risks import Risk, ToolFailed, dependency_risk, knowledge_risk, lockfiles, secret_risk, skipped, workflow_risk
 from dragonscan.ui import Style, as_color
 
 needs_gitleaks = pytest.mark.skipif(not shutil.which("gitleaks"), reason="gitleaks isn't installed")
@@ -119,12 +119,16 @@ def package(name, *scores):
 
 def test_dependencies(make, monkeypatch):
     seen = []
-    monkeypatch.setattr(risks, "run_tool", lambda args, ok: seen.append(args) or {"results": [
-        {"packages": [package("a", "5.3", "9.8"), package("b", ""), package("fine")]}, {"packages": [package("a", "9.8")]}]})
     root = make({"uv.lock": "", "web/package-lock.json": "{}", "node_modules/x/yarn.lock": ""})
+
+    def source(name, *packages):
+        return {"source": {"path": str(Repo(root).root / name)}, "packages": list(packages)}
+    monkeypatch.setattr(risks, "run_tool", lambda args, ok: seen.append(args) or {"results": [
+        source("web/package-lock.json", package("b", "")), source("uv.lock", package("a", "5.3", "9.8"), package("b", ""), package("fine"))]})
     risk = dependency_risk(Repo(root))
-    assert risk.evidence == "2 packages with known vulnerabilities, 1 rated high or critical, in 2 dependency files"
-    assert risk.details == ["a 1.0 (severity 9.8 of 10)", "b 1.0 (no severity given)"]
+    assert risk.evidence == "2 packages with known vulnerabilities, 1 rated high or critical, in 2 of 2 dependency files"
+    assert risk.details == ["uv.lock: 2 packages, worst is a 1.0 (severity 9.8 of 10)",
+                            "web/package-lock.json: 1 package, worst is b 1.0 (no severity given)"]
     assert {"--offline-vulnerabilities", "--no-resolve", "--no-call-analysis=go", "--no-call-analysis=rust"} <= set(seen[0])
     assert not any("node_modules" in x for x in seen[0])
 
@@ -243,3 +247,47 @@ def test_missing_scanner_is_skipped_with_a_reason(make, capsys):
     assert cli.main([str(make({"uv.lock": ""})), "--yes", "--secrets", "--dependencies"]) == 0
     err = capsys.readouterr().err
     assert "gitleaks isn't installed" in err and "osv-scanner isn't installed" in err
+
+
+def problem(desc, severity="High", confidence="High", path="ci.yml", ignored=False):
+    return {"desc": desc, "ignored": ignored, "determinations": {"severity": severity, "confidence": confidence},
+            "locations": [{"symbolic": {"kind": "Related", "key": {}}}, {"symbolic": {"kind": "Primary", "key": {"Local": {"verbatim_path": path}}}}]}
+
+
+def test_workflows(make, monkeypatch):
+    root = make({".github/workflows/ci.yml": "on: push\n", "action.yml": "x", "node_modules/x/action.yml": "x"})
+    ci, seen = str(Repo(root).root / ".github/workflows/ci.yml"), []
+    monkeypatch.setattr(risks, "run_tool", lambda args, ok: seen.append(args) or [
+        problem("broad permissions", "Medium", "Medium", ci), problem("unpinned action", path=ci), problem("unpinned action", path=ci),
+        problem("weak hint", "High", "Low", ci), problem("style", "Low", "High", ci), problem("accepted", ignored=True, path=ci)])
+    risk = workflow_risk(Repo(root))
+    assert risk.evidence == "2 kinds of security problem in 2 GitHub workflow files, 1 rated high."
+    assert risk.details == ["unpinned action: 2 places, in .github/workflows/ci.yml", "broad permissions: 1 place, in .github/workflows/ci.yml"]
+    assert "--offline" in seen[0] and not any("node_modules" in x for x in seen[0])
+
+
+def test_clear_and_failed_workflow_scans(make, monkeypatch):
+    repo = Repo(make({".github/workflows/ci.yml": "on: push\n"}))
+    monkeypatch.setattr(risks, "run_tool", lambda *a: [])
+    assert workflow_risk(repo).status == "clear"
+
+    def fail(*a):
+        raise ToolFailed("zizmor failed with code 1")
+    monkeypatch.setattr(risks, "run_tool", fail)
+    assert workflow_risk(repo).status == "unknown"
+
+
+@pytest.mark.skipif(not shutil.which("zizmor"), reason="zizmor isn't installed")
+def test_real_zizmor(make):
+    bad = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: acme/thing@main\n"
+    risk = workflow_risk(Repo(make({".github/workflows/ci.yml": bad})))
+    assert risk.status == "found" and ".github/workflows/ci.yml" in risk.details[0]
+
+
+def test_workflow_check_is_opt_in(make, scanners, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "workflow_risk", lambda r: scanners.append("workflows") or Risk("Workflows", "clear", "x"))
+    root = make({".github/workflows/ci.yml": "on: push\n"})
+    cli.main([str(root), "--yes"])
+    assert scanners == [] and "Workflows: Not checked. Add --workflows" in capsys.readouterr().out
+    cli.main([str(root), "--yes", "--workflows"])
+    assert scanners == ["workflows"] and "Also ran zizmor" in capsys.readouterr().out

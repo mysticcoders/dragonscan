@@ -68,7 +68,7 @@ def test_human_review_rule(make, text, expected):
 
 @pytest.mark.parametrize("trailer", ["Claude-Session: https://x", "Co-Authored-By: Claude <a@b>"])
 def test_attribution(make, trailer):
-    assert check(make({}, f"Do it\n\n{trailer}"), "AI attribution in history").ratio == 1
+    assert check(make({}, f"Do it\n\n{trailer}"), "AI attribution in recent commits").ratio == 1
 
 
 def test_missing_ci_is_one_gap(make):
@@ -80,7 +80,7 @@ def test_missing_ci_is_one_gap(make):
 def test_missing_agent_file_is_one_gap(make):
     s = scan(Repo(make({"a.py": "x = 1\n"})))
     short = [c for c in s["checks"] if c.root == "agents"]
-    assert len(short) == 4 and gap_count({"checks": short}) == 1
+    assert len(short) == 2 and gap_count({"checks": short}) == 1
 
 
 def test_duplication(make):

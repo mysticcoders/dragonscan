@@ -31,6 +31,7 @@ conversation and go to the company that runs this AI.
 |---|---|
 | `--secrets` | Looks for committed passwords and keys in all files and history. Needs Gitleaks. |
 | `--dependencies` | Looks for vulnerable packages. Needs OSV-Scanner, and downloads public data that can be hundreds of MB. |
+| `--workflows` | Checks GitHub workflows for security problems. Needs zizmor, and sends nothing. |
 | `--github` | Looks up branch protection and CI results with their `gh` sign-in. Sends the repository and branch name to GitHub. |
 | `--run-tests` | Runs the repository's own code with their permissions. Show the exact command and get a separate yes to it. |
 

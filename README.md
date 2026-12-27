@@ -62,7 +62,7 @@ allowed until you press Y or A.
 |---|---|
 | `source` | Contents of tracked source and test files |
 | `docs` | README, CONTRIBUTING, agent instructions, policies, decision logs and PR templates |
-| `config` | CI workflows, Makefiles, justfiles and package manifests |
+| `config` | CI workflows, Makefiles, justfiles, package manifests and shared AI agent settings |
 | `history` | The last 500 commits: messages, with any names and emails in them, author names, and which files changed |
 
 Checks that need something you refused are left out of the score. Files over 1 MB and symlinks are never
@@ -81,6 +81,8 @@ Dragonscan asks about these separately, and `--yes` never includes them.
 - **Dependencies** (`--dependencies`): uses [OSV-Scanner](https://github.com/google/osv-scanner), if it's installed,
   to find packages with published vulnerabilities. It downloads OSV's public data, which can be hundreds of MB, and
   compares it on your machine. No code or package names are sent.
+- **Workflows** (`--workflows`): uses [zizmor](https://github.com/zizmorcore/zizmor), if it's installed, to find
+  security problems in GitHub workflows. It runs offline and sends nothing.
 - **Tests** (`--run-tests`): runs your test command once, for up to 10 minutes, to see whether it passes and how
   long it takes. Its output is thrown away. This runs the repo's own code with your permissions, so use it only on repos you trust. Choose the
   command with `--test-command "make test"`.
@@ -90,7 +92,9 @@ Dragonscan asks about these separately, and `--yes` never includes them.
 Reports list these separately, and they never change the score:
 
 - **Knowledge**: files that change often but that only one person has changed lately. It comes from git history.
-- **Secrets** and **Dependencies**, if you allowed them. If one didn't run, the report says why, so a missing tool
+- **Agent settings**: shared tool servers without a fixed version, secrets written into agent settings, and permissions
+  that let agents run anything. Secrets are never shown.
+- **Secrets**, **Dependencies** and **Workflows**, if you allowed them. If one didn't run, the report says why, so a missing tool
   never looks like a clean result.
 
 ## Where to start
@@ -110,6 +114,7 @@ run these open source programs, using the copy already on your machine:
 | [gh](https://github.com/cli/cli) | MIT | Only if you allow GitHub | The repo and branch name, to GitHub |
 | [Gitleaks](https://github.com/gitleaks/gitleaks) | MIT | Only if you allow the secret scan | Nothing |
 | [OSV-Scanner](https://github.com/google/osv-scanner) | Apache-2.0 | Only if you allow the dependency check | A request for public data, which shows your package ecosystems |
+| [zizmor](https://github.com/zizmorcore/zizmor) | MIT | Only if you allow the workflow check | Nothing |
 
 If you allow it to run your tests, it also runs your own test command.
 

@@ -227,7 +227,7 @@ def test_overall_is_the_weighted_average_of_the_areas(make):
 def test_reports_count_each_root_problem_once(make):
     s = scan(Repo(make({"a.py": "x = 1\n"})))
     short = [c for c in s["checks"] if c.ratio is not None and c.ratio < .8]
-    n = len(short) - 6
+    n = len(short) - 4
     assert f"This scan found {n} gaps." in as_text(s) and as_text(s).rstrip().endswith(SITE)
     assert json.loads(as_json(s))["gaps"] == n and f"found {n} gaps" in as_html(s)
     s["checks"] = [c for c in s["checks"] if c.ratio == 1]

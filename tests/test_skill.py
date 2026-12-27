@@ -22,14 +22,14 @@ def test_every_flag_it_mentions_exists():
 
 def test_it_describes_every_scope_and_every_opt_in_step():
     assert all(f"| `{scope}` |" in SKILL for scope in SCOPES)
-    assert all(f"| `{flag}` |" in SKILL for flag in ("--secrets", "--dependencies", "--github", "--run-tests"))
+    assert all(f"| `{flag}` |" in SKILL for flag in ("--secrets", "--dependencies", "--workflows", "--github", "--run-tests"))
 
 
 def test_the_command_in_it_never_includes_an_extra_or_yes():
     command = re.search(r"^    uvx .*$", SKILL, re.M)[0]
     args = parser().parse_args(command.replace("PATH", ".").split()[2:])
     assert args.json and set(args.allow) == set(SCOPES)
-    assert not (args.yes or args.github or args.secrets or args.dependencies or args.run_tests)
+    assert not (args.yes or args.github or args.secrets or args.dependencies or args.workflows or args.run_tests)
     assert "--yes" not in SKILL
 
 
