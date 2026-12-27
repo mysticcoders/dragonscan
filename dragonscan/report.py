@@ -4,7 +4,7 @@ import re
 from html import escape
 from typing import Any
 
-from .checks import AREAS, Check
+from .rubric import AREAS, Check
 
 Report = dict[str, Any]  # what `scan` returns
 

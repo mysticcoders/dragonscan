@@ -61,7 +61,7 @@ allowed until you press Y or A.
 | Scope | What it reads |
 |---|---|
 | `source` | Contents of tracked source and test files |
-| `docs` | README, CONTRIBUTING, agent instructions, policies and PR templates |
+| `docs` | README, CONTRIBUTING, agent instructions, policies, decision logs and PR templates |
 | `config` | CI workflows, Makefiles, justfiles and package manifests |
 | `history` | The last 500 commits: messages, with any names and emails in them, author names, and which files changed |
 
@@ -146,7 +146,7 @@ score above 49.
     uv run ruff check .
     uv run mypy
 
-The rubric is in `dragonscan/checks.py`.
+The rubric is in `dragonscan/checks.py` and `dragonscan/context.py`.
 
 ### Releasing
 
