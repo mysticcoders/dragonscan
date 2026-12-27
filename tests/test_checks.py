@@ -1,7 +1,8 @@
 """Scores that used to be wrong, and near misses that must keep working."""
 import pytest
 
-from dragonscan.checks import documented_tasks, nested_share, scan, stale_references, typed_functions
+from dragonscan.checks import nested_share, scan, typed_functions
+from dragonscan.context import documented_tasks, stale_references
 from dragonscan.repo import Repo, parse_just, parse_make
 
 WORKFLOW = ".github/workflows/ci.yml"

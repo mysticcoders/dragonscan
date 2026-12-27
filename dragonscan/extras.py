@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from .checks import Check, grade
 from .repo import Repo
+from .rubric import Check, grade
 
 TEST_MINUTES = 10
 

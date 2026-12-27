@@ -3,22 +3,16 @@ import hashlib
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import PurePosixPath
 from typing import Any
 
 from .advice import suggest
-from .repo import BUILD_FILES, CONTRIBUTOR_FILES, POLICY_FILES, RECIPE_FILES, SCOPES, TASK, TYPED, Repo, recipe_tool, uncomment
+from .context import context
+from .repo import BUILD_FILES, CONTRIBUTOR_FILES, DECISION_LOGS, POLICY_FILES, RECIPE_FILES, SCOPES, TASK, TYPED, Repo, recipe_tool, uncomment
 from .risks import Risk, knowledge_risk
+from .rubric import AREAS, Check, grade, pct
 
-AREAS = {
-    "verify": ("Can an agent verify its work?", 30),
-    "quality": ("Code quality", 25),
-    "guardrails": ("Delivery guardrails", 20),
-    "context": ("Agent context", 15),
-    "governance": ("AI governance", 10),
-}
 TEST_CMD = re.compile(r"\b(pytest|unittest|tox|jest|vitest|mocha|playwright test|cargo (test|nextest)|go test|"
                       r"swift test|rspec|phpunit|dotnet test|ctest|bun test|node --test)\b|"
                       r"\bxcodebuild\b[^\n]*(\\\n[^\n]*)*\btest\b|"
@@ -56,27 +50,7 @@ NEEDS = {
 }
 
 
-@dataclass
-class Check:
-    area: str
-    name: str
-    weight: float
-    ratio: float | None  # 0..1, or None when it does not apply
-    evidence: str
-    details: list[str] = field(default_factory=list)
-    root: str = ""  # checks that fail for the same reason share a root, and count as one gap
-
-
 Step = tuple[str, Callable[[], Iterable[Check | Risk]]]  # a title, and the approved work to do
-
-
-def grade(value: float, good: float, bad: float) -> float:
-    """1 at or below `good`, 0 at or above `bad`, linear between."""
-    return max(0.0, min(1.0, (bad - value) / (bad - good)))
-
-
-def pct(x: float) -> str:
-    return f"{x:.0%}" if x == 0 or x >= .01 else "<1%"
 
 
 def without_installs(text: str) -> str:
@@ -282,113 +256,6 @@ def guardrails(r: Repo) -> Iterator[Check]:
     yield Check(A, "PR or MR template", 2, float(bool(tpl)), f"Found {tpl[0]}" if tpl else "No pull or merge request template")
 
 
-# ---- context ------------------------------------------------------------
-def split_fences(text: str) -> tuple[str, str]:
-    """(lines inside ``` fences, lines outside them). A line scan, because a regex is quadratic on hostile text."""
-    parts: tuple[list[str], list[str]] = ([], [])
-    inside = False
-    for line in text.splitlines():
-        if line.lstrip().startswith("```") and line.count("```") == 1:
-            inside = not inside
-        else:
-            parts[0 if inside else 1].append(line)
-    return "\n".join(parts[0]), "\n".join(parts[1])
-
-
-def documented_tasks(text: str) -> set[str]:
-    """Task-runner commands written as code: a code span, a fenced line or a `$ ` line. Prose like "make sure" isn't one.
-
-    `yarn run` and `bun run` are left out because they also run installed binaries.
-    """
-    task = r"(just|make|npm run|pnpm run) ([a-z][\w:-]*)(?=[\s`]|$)"
-    fenced, outside = split_fences(text)
-    found = re.findall(rf"`{task}", outside) + re.findall(rf"^[ \t]*\$ {task}", outside, re.M) + re.findall(rf"^[ \t]*(?:\$ )?{task}", fenced, re.M)
-    return {f"{tool} {name}" for tool, name in found if (tool, name) != ("make", "sure") and "::" not in name}
-
-
-# "`docs/x.md` in that repo" is about a different repo.
-ELSEWHERE = r"\s{1,9}(?:in|from|of)\s{1,9}(?!this\b)(?:that|the|another|their|its)\s{1,9}(?:[\w-]{1,40}\s{1,9})?repo"
-
-
-def stale_references(r: Repo) -> tuple[set[str], set[str]]:
-    """Paths and task commands named in agent files that no longer exist."""
-    total, stale = set(), set()
-    dirs = {str(p) for f in r.files for p in PurePosixPath(f).parents}
-    tops = {f.split("/")[0] for f in r.files} | {".", ".."}
-    paths = {}
-    for f in r.agent_files:
-        text = r.text(f)
-        prose = split_fences(text)[1]
-        refs = [(x, True) for x in re.findall(r"\]\(([^)#\s]+)", prose)] + [(x, False) for x in re.findall(rf"`([^`\s]+)`(?!{ELSEWHERE})", prose)]
-        for ref, linkish in refs:
-            ref = re.sub(r":\d+(-\d+)?$", "", ref)
-            pathish = "/" in ref and (re.search(r"\.[A-Za-z]\w{0,7}$", ref) or ref.endswith("/"))
-            if not (linkish or pathish) or re.search(r"[*<>{}$|=,;()\[\]…]|\.\.\.|^\w+:|^[~/@]|^mailto", ref):
-                continue
-            # A bare mention under an unknown top folder may mean another repo, so it isn't evidence.
-            if not linkish and ref.removeprefix("./").split("/")[0] not in tops:
-                continue
-            paths[ref] = PurePosixPath(f).parent
-        for command in documented_tasks(text):
-            tool = command.rsplit(" ", 1)[0]
-            if tool not in r.opaque_tools and any(k.startswith(tool + " ") for k in r.recipes):
-                total.add(command)
-                if command not in r.recipes:
-                    stale.add(command)
-    suffixes: set[str] = set()
-    for x in (*r.files, *dirs):
-        parts = x.split("/")
-        suffixes.update("/".join(parts[i:]) for i in range(1, len(parts)))
-    missing = {}
-    for ref, base in paths.items():
-        total.add(ref)
-        clean = ref.removeprefix("./").rstrip("/")
-        options = {clean}
-        parts = []
-        for p in (base / clean).parts:
-            parts = parts[:-1] if p == ".." else parts + [p]
-        options.add("/".join(parts))
-        if not any(o in r.fileset or o in dirs or any(o == s or o.startswith(s + "/") for s in r.submodules)
-                   or o in suffixes for o in options):
-            missing[clean + "/" * ref.endswith("/")] = ref
-    # Build outputs and local-only files are legitimately absent.
-    skip = r.ignored([m for m in missing if not m.startswith("..")])
-    stale |= {ref for m, ref in missing.items() if m not in skip}
-    return total, stale
-
-
-def context(r: Repo) -> Iterator[Check]:
-    A, files = "context", r.agent_files
-    yield Check(A, "Agent instructions", 3, float(bool(files)),
-                f"Found {', '.join(files[:4])}" if files else "No AGENTS.md, CLAUDE.md or equivalent",
-                root="" if files else "agents")
-    text = "\n".join(r.text(f) for f in files)
-    if files:
-        words = {f: len(r.text(f).split()) for f in files}  # lines mislead: some files use very long ones
-        longest = max(files, key=words.__getitem__)
-        n = words[longest]
-        yield Check(A, "Instructions are lean", 2, grade(n, 1000, 4000), f"Longest is {longest} at {n:,} words")
-        cmds = re.findall(r"(?:^|`|\$ )((?:\./)?(?:just|make|npm|pnpm|yarn|bun|gradlew|gradle|mvnw?|cargo|go|pytest|python3?|uv|swift|"
-                          r"xcodebuild|docker|dotnet|bundle|[\w./-]+\.sh)(?![\w.-]) ?[^`\n]*)", text, re.M)
-        yield Check(A, "Instructions name exact commands", 3, min(1.0, len(set(cmds)) / 3), f"{len(set(cmds))} runnable commands found")
-        total, stale = stale_references(r)
-        yield Check(A, "Instructions are accurate", 3, 1 - min(1.0, 3 * len(stale) / len(total)) if total else None,
-                    f"{len(stale)} of {len(total)} referenced paths and commands not found" if total else "No paths or commands to check",
-                    details=sorted(stale)[:8])
-    else:
-        for name, w in (("Instructions are lean", 2), ("Instructions name exact commands", 3), ("Instructions are accurate", 3)):
-            yield Check(A, name, w, 0.0, "No agent instructions to check", root="agents")
-    adr = r.match(r"(^|/)(adrs?|decisions|architecture-decisions)/[^/]+\.(md|adoc|rst)$")
-    arch = r.match(r"(^|/)(ARCHITECTURE|DESIGN)\.(md|adoc|rst)$|(^|/)docs/.*architecture[^/]*\.(md|adoc)$")
-    yield Check(A, "Recorded decisions", 2, 1.0 if len(adr) > 1 else .5 if adr or arch else 0.0,
-                f"{len(adr)} ADR files" if adr else f"Architecture doc only: {arch[0]}" if arch else "No ADRs or architecture docs")
-    skills = r.match(r"(^|/)SKILL\.md$|^\.(claude|cursor|github)/(commands|prompts|agents)/")
-    yield Check(A, "Reusable skills or commands", 1, float(bool(skills)), f"{len(skills)} found" if skills else "None committed")
-    readme = r.match(r"^README(\.\w+)?$")
-    full = bool(readme) and r.loc(readme[0]) >= 10
-    yield Check(A, "README", 1, float(full), f"Found {readme[0]}{'' if full else ', under 10 lines'}" if readme else "No README")
-
-
 # ---- governance ---------------------------------------------------------
 AI = r"(AI[- ](generated|assisted|written|authored)|\bAI (tools?|agents?|assistants?|contributions?|usage|use)\b|coding agents?|\bLLMs?\b|generative AI)"
 
@@ -481,6 +348,7 @@ def inputs(r: Repo, name: str) -> tuple[Iterable[str], Iterable[str]]:
         "Instructions name exact commands": r.agent_files,
         "README": r.match(r"^README(\.\w+)?$")[:1],
         "AI-use policy": r.match(f"{POLICY_FILES}|{CONTRIBUTOR_FILES}"),
+        "Recorded decisions": r.match(DECISION_LOGS),
         "Human review rule": r.agent_files + r.match(rf"{POLICY_FILES}|{CONTRIBUTOR_FILES}"),
     }.get(name, ()), r.agent_files if name == "Instructions are lean" else ()
 

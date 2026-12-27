@@ -8,9 +8,10 @@ import pytest
 
 from dragonscan import extras
 from dragonscan.advice import ADVICE, suggest
-from dragonscan.checks import AREAS, Check, scan
+from dragonscan.checks import scan
 from dragonscan.repo import Repo
 from dragonscan.report import CONTACT, SITE, START, as_html, as_json, as_text
+from dragonscan.rubric import AREAS, Check
 from dragonscan.ui import Style, as_color
 
 
@@ -20,7 +21,7 @@ def names(checks, **kwargs):
 
 def test_every_scored_check_has_a_suggestion():
     package = Path(extras.__file__).parent
-    source = "".join((package / f).read_text("utf-8") for f in ("checks.py", "extras.py"))
+    source = "".join((package / f).read_text("utf-8") for f in ("checks.py", "context.py", "extras.py"))
     checks = set(re.findall(r'Check\(A, "([^"]+)"', source)) | set(re.findall(r'\("(Instructions [^"]+)", \d\)', source))
     assert checks - {"Source code"} == set(ADVICE) and len(ADVICE) == 32
 

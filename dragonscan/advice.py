@@ -5,7 +5,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .checks import Check
+    from .rubric import Check
 
 ADVICE = {
     "Standard setup or build entry point": "Add one command that sets up and builds the project from a clean checkout, so nobody has to guess.",

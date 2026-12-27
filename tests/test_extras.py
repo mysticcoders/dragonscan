@@ -7,10 +7,11 @@ import time
 import pytest
 
 from dragonscan import cli, extras
-from dragonscan.checks import AREAS, Check, scan
+from dragonscan.checks import scan
 from dragonscan.extras import Unavailable, github_checks, github_name, suggest_tests, test_run_checks
 from dragonscan.repo import Repo
 from dragonscan.report import SITE, as_html, as_json, as_text, gap_count
+from dragonscan.rubric import AREAS, Check
 
 run_tests = test_run_checks
 del test_run_checks

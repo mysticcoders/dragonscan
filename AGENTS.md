@@ -48,7 +48,7 @@ count as one gap.
 
 ## Changing the rubric
 
-Checks live in `dragonscan/checks.py`. Each one yields a `Check` with a weight, a ratio from 0 to 1,
+Checks live in `dragonscan/checks.py` and `dragonscan/context.py`. Each one yields a `Check` with a weight, a ratio from 0 to 1,
 and the evidence.
 
 - Use `None` as the ratio when a check doesn't apply. Don't score it 0.

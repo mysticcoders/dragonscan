@@ -31,6 +31,7 @@ GIT_OFFLINE = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none", "GIT_TERM
 AGENT_FILES = (r"(^|/)(AGENTS|CLAUDE|GEMINI)\.md$|^\.github/copilot-instructions\.md$|"
                r"^\.cursorrules$|^\.cursor/rules/")
 POLICY_FILES = r"(^|/)(AI[_-]?(POLICY|USAGE|GUIDELINES)|GOVERNANCE)[^/]*\.md$"
+DECISION_LOGS = r"^(docs/(.*/)?)?(decisions|decision[-_]log|decision[-_]records|adrs?)\.(md|adoc|rst)$"
 CONTRIBUTOR_FILES = r"(^|/)CONTRIBUTING\.\w+$|pull_request_template|merge_request_templates"
 CI_FILES = (r"^\.github/workflows/[^/]+\.ya?ml$|^\.gitlab-ci\.ya?ml$|^\.gitlab/.*\.ya?ml$|"
             r"^\.circleci/config\.ya?ml$|^azure-pipelines\.ya?ml$|^Jenkinsfile$|^bitbucket-pipelines\.yml$")
@@ -53,7 +54,7 @@ class Scope:
 SCOPES = {
     "source": Scope("Source and test code", "The contents of tracked code files.",
                     "Measures file size, nesting, duplicated blocks, and tests against source."),
-    "docs": Scope("Docs and agent instructions", "README, CONTRIBUTING, AGENTS.md, CLAUDE.md and similar, policies, PR templates. "
+    "docs": Scope("Docs and agent instructions", "README, CONTRIBUTING, AGENTS.md, CLAUDE.md and similar, policies, decision logs, PR templates. "
                   "Also asks git whether paths they mention are ignored.",
                   "Checks that commands and rules are written down and still accurate. The report can quote a line."),
     "config": Scope("Build and CI configuration", "CI workflows, Makefiles, justfiles and package manifests.",
@@ -121,7 +122,7 @@ class Repo:
     @cached_property
     def plan(self) -> dict[str, list[str]]:
         """The exact files each scope would let a scan read, worked out from names alone."""
-        docs = self.match(rf"{AGENT_FILES}|{POLICY_FILES}|{CONTRIBUTOR_FILES}|^(README|CONTRIBUTING)(\.\w+)?$")
+        docs = self.match(rf"{AGENT_FILES}|{POLICY_FILES}|{CONTRIBUTOR_FILES}|{DECISION_LOGS}|^(README|CONTRIBUTING)(\.\w+)?$")
         config = [f for f in self.match(f"{CI_FILES}|{RECIPE_FILES}|{BUILD_FILES}") if f not in set(docs)]
         taken = {*docs, *config}
         return {"source": [f for f in self.code if f not in taken], "docs": docs, "config": config}
