@@ -125,7 +125,7 @@ def recorded_decisions(r: Repo) -> tuple[float | None, str]:
 
 def context(r: Repo) -> Iterator[Check]:
     A, files = "context", r.agent_files
-    yield Check(A, "Agent instructions", 3, float(bool(files)),
+    yield Check(A, "Agent instructions", 2, float(bool(files)),
                 f"Found {', '.join(files[:4])}" if files else "No AGENTS.md, CLAUDE.md or equivalent",
                 root="" if files else "agents")
     text = "\n".join(r.text(f) for f in files)
@@ -138,12 +138,14 @@ def context(r: Repo) -> Iterator[Check]:
                           r"xcodebuild|docker|dotnet|bundle|[\w./-]+\.sh)(?![\w.-]) ?[^`\n]*)", text, re.M)
         yield Check(A, "Instructions name exact commands", 3, min(1.0, len(set(cmds)) / 3), f"{len(set(cmds))} runnable commands found")
         total, stale = stale_references(r)
-        yield Check(A, "Instructions are accurate", 3, 1 - min(1.0, 3 * len(stale) / len(total)) if total else None,
+        yield Check(A, "Instructions are accurate", 5, 1 - min(1.0, 3 * len(stale) / len(total)) if total else None,
                     f"{len(stale)} of {len(total)} referenced paths and commands not found" if total else "No paths or commands to check",
                     details=sorted(stale)[:8])
     else:
-        for name, w in (("Instructions are lean", 2), ("Instructions name exact commands", 3), ("Instructions are accurate", 3)):
-            yield Check(A, name, w, 0.0, "No agent instructions to check", root="agents")
+        # Only missing commands count against a repo with no instructions. There's nothing there to be long or wrong.
+        yield Check(A, "Instructions name exact commands", 3, 0.0, "No agent instructions to check", root="agents")
+        for name, w in (("Instructions are lean", 2), ("Instructions are accurate", 5)):
+            yield Check(A, name, w, None, "No agent instructions to check")
     ratio, evidence = recorded_decisions(r)
     yield Check(A, "Recorded decisions", 2, ratio, evidence)
     skills = r.match(r"(^|/)SKILL\.md$|^\.(claude|cursor|github)/(commands|prompts|agents)/")

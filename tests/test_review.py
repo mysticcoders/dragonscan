@@ -114,7 +114,7 @@ def test_no_commits_is_not_a_failure(make, tmp_path, git):
     root = tmp_path / "new"
     root.mkdir()
     git(root, "init", "-q")
-    c = check(root, "AI attribution in history")
+    c = check(root, "AI attribution in recent commits")
     assert c.ratio is None and "No commits" in c.evidence
 
 
@@ -127,7 +127,7 @@ def test_unreadable_history_is_not_a_failure(make, monkeypatch):
             raise GitFailed("timeout")
         return real(*args, **kwargs)
     monkeypatch.setattr(r, "_git", fail)
-    c = next(c for c in scan(r)["checks"] if c.name == "AI attribution in history")
+    c = next(c for c in scan(r)["checks"] if c.name == "AI attribution in recent commits")
     assert c.ratio is None and "couldn't be read" in c.evidence and knowledge_risk(r) is None
 
 
@@ -216,7 +216,7 @@ def test_history_failure_comes_from_the_log_that_failed(make, monkeypatch):
                 raise GitFailed("timeout")
         return real(*args, **kwargs)
     monkeypatch.setattr(r, "_git", flaky)
-    c = next(c for c in scan(r)["checks"] if c.name == "AI attribution in history")
+    c = next(c for c in scan(r)["checks"] if c.name == "AI attribution in recent commits")
     assert "couldn't be read" in c.evidence and len(logs) == 2
 
 

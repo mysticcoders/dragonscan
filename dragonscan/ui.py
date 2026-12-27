@@ -19,7 +19,7 @@ FRAME = 1 / 15
 SHOWTIME = 1.8  # small repos scan in a blink, so the animation gets at least this long
 # Programs Dragonscan can start but never bundles or installs. Keep README's table in step.
 TOOLS = {"git": ("the Git project", "GPL-2.0"), "gh": ("GitHub", "MIT"), "gitleaks": ("the Gitleaks project", "MIT"),
-         "osv-scanner": ("Google", "Apache-2.0")}
+         "osv-scanner": ("Google", "Apache-2.0"), "zizmor": ("the zizmor project", "MIT")}
 PROMISE = "Reading only, on this machine. I'll ask separately before contacting GitHub or running your tests."
 
 
@@ -175,6 +175,14 @@ def ask_dependencies(files: list[str], stdin: TextIO, out: TextIO, style: Style)
           ("Why", "Finds packages with published vulnerabilities."),
           ("Gets", "Public vulnerability data from osv-vulnerabilities.storage.googleapis.com. It can be hundreds of MB, and stays in "
                    "OSV-Scanner's cache. That server sees which package ecosystems you use, but no code or package names.")])
+    return ask("yn", stdin, out, style) == "y"
+
+
+def ask_workflows(files: list[str], stdin: TextIO, out: TextIO, style: Style) -> bool:
+    card(out, style, "Optional: check GitHub workflows?", "zizmor",
+         [("Tool", tool_line("zizmor")), ("Reads", f"{', '.join(files[:4])}{f' and {len(files) - 4} more' if len(files) > 4 else ''}"),
+          ("Why", "Finds unsafe steps, such as actions that can change without you knowing."),
+          ("Sends", "Nothing. It runs in offline mode.")])
     return ask("yn", stdin, out, style) == "y"
 
 

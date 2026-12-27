@@ -17,7 +17,8 @@ EVERYTHING = {
     "README.md": "`make test`\n", "CONTRIBUTING.md": "AI tools\n", "docs/CONTRIBUTING.rst": "x\n", "AGENTS.md": "Run ./ci.sh and dist/skipped.py\n",
     "AI_POLICY.md": "x\n", "GOVERNANCE.md": "x\n", ".github/pull_request_template.md": "x\n", ".cursor/rules/a.mdc": "x\n",
     "Makefile": "test:\n\t./ci.sh\n", "x.mk": "a:\n\tb\n", "justfile": "a:\n  b\n", "package.json": "{}", "pyproject.toml": "", "app/pom.xml": "",
-    "build.gradle.kts": "", ".gitlab-ci.yml": "a:\n  script: ./ci.sh\n", ".github/workflows/ci.yml": "on: push\n", "src/lib.rs": "fn a() {}\n",
+    "build.gradle.kts": "", ".gitlab-ci.yml": "a:\n  script: ./ci.sh\n", ".github/workflows/ci.yml": "on: push\n", ".mcp.json": "{}",
+    ".claude/settings.json": "{}", "src/lib.rs": "fn a() {}\n",
 }
 
 
@@ -187,7 +188,7 @@ def test_scan_leaves_the_repo_untouched(make):
 def test_refused_checks_are_not_failures(make):
     s = scan(Repo(make(EVERYTHING), allow=["docs"]))
     by_name = {c.name: c for c in s["checks"]}
-    for name in ("Automated tests", "File size", "CI runs tests", "AI attribution in history"):
+    for name in ("Automated tests", "File size", "CI runs tests", "AI attribution in recent commits"):
         assert by_name[name].ratio is None and by_name[name].evidence.startswith("Not scanned")
 
 

@@ -23,7 +23,7 @@ def test_every_scored_check_has_a_suggestion():
     package = Path(extras.__file__).parent
     source = "".join((package / f).read_text("utf-8") for f in ("checks.py", "context.py", "extras.py"))
     checks = set(re.findall(r'Check\(A, "([^"]+)"', source)) | set(re.findall(r'\("(Instructions [^"]+)", \d\)', source))
-    assert checks - {"Source code"} == set(ADVICE) and len(ADVICE) == 32
+    assert checks - {"Source code"} == set(ADVICE) and len(ADVICE) == 33
 
 
 @pytest.mark.parametrize("text", ADVICE.values())

@@ -8,6 +8,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from .advice import suggest
+from .agent_settings import agent_settings_risk
 from .context import context
 from .repo import BUILD_FILES, CONTRIBUTOR_FILES, DECISION_LOGS, POLICY_FILES, RECIPE_FILES, SCOPES, TASK, TYPED, Repo, recipe_tool, uncomment
 from .risks import Risk, knowledge_risk
@@ -46,7 +47,8 @@ NEEDS = {
     "README": (["docs"], []),
     "AI-use policy": (["docs"], []),
     "Human review rule": (["docs"], []),
-    "AI attribution in history": (["history"], []),
+    "AI attribution rule": (["docs"], []),
+    "AI attribution in recent commits": (["history"], []),
 }
 
 
@@ -284,6 +286,48 @@ def review_rule(text: str) -> re.Match[str] | None:
     return None
 
 
+RECENT = 100  # commits, because a practice that stopped shouldn't keep earning credit
+AI_NAMES = r"(claude|copilot|cursor|codex|gemini|devin|amp|aider|openai|anthropic)"
+AI_MARK = re.compile(rf"^Claude-Session:|^(Co-authored-by|Assisted-by|Generated-by):.*\b{AI_NAMES}\b|"
+                     r"Generated with \[?(Claude|Codex|Cursor|Gemini)", re.I | re.M)
+MARKS = r"\b(co-authored-by|assisted-by|generated-by|generated with)\b"
+# Product names count only as names, because "cursor" and "amp" are ordinary words.
+AI_WORD = r"\b(?:AI|LLMs?|[Cc]oding agents?|Claude|Copilot|Codex|Cursor|Gemini|Devin|Aider)\b"
+# "Attribution" or "disclose" has to be close to the AI it's about. An app can have both words in one long sentence.
+AI_CREDIT = re.compile(rf"{AI_WORD}[^.]{{0,40}}\b(?:[Aa]ttribut|[Dd]isclos)\w*|\b(?:[Aa]ttribut|[Dd]isclos)\w*[^.]{{0,40}}{AI_WORD}")
+AI_USED = r"\b(what|which|whether|if|any)\b[^.\n]{0,25}\b(AI|LLMs?)\b[^.\n]{0,30}\b(use[ds]?|using|tools?|assist\w*|help\w*|wrote|written|generated)\b"
+
+
+def paragraphs(text: str) -> list[str]:
+    """Wrapped lines joined back together, with each list item on its own. A line scan, so hostile text can't slow it down."""
+    out: list[list[str]] = []
+    fresh = True
+    for line in text.splitlines():
+        words = line.strip()
+        if words and not fresh and not re.match(r"[-*#>|]|\d{1,3}\.", words):
+            out[-1].append(words)
+        elif words:
+            out.append([words])
+        fresh = not words
+    return [" ".join(x) for x in out]
+
+
+def attribution_rule(text: str) -> tuple[float, str]:
+    """Whether the project says how AI work gets recorded, on commits or in pull requests. A rule that only bans it gets half."""
+    banned = ""
+    for line in paragraphs(text):
+        for sentence in re.split(r"(?<=[.!?])\s+", line):
+            found = re.search(AI_USED, sentence, re.I) or re.search(MARKS, sentence, re.I) or AI_CREDIT.search(sentence)
+            if not found:
+                continue
+            start = max(0, found.start() - 40)
+            quote = f"“{sentence[start:start + 110].strip(' -*#>|')}”"
+            if not re.search(r"\b(don't|do not|never|no|must not|without|avoid|omit|remove)\b|don’t", sentence, re.I):
+                return 1.0, quote
+            banned = banned or quote
+    return (.5, f"The only rule is against it: {banned}") if banned else (0.0, "No rule on how AI work is recorded")
+
+
 def governance(r: Repo) -> Iterator[Check]:
     A = "governance"
     named = [f for f in r.match(POLICY_FILES) if "GOVERNANCE" not in PurePosixPath(f).name.upper()]
@@ -291,15 +335,15 @@ def governance(r: Repo) -> Iterator[Check]:
     found = named + mentions
     yield Check(A, "AI-use policy", 4, 1.0 if found else 0.0,
                 f"Found {named[0]}" if named else f"AI use is mentioned in {mentions[0]}" if mentions else "No AI policy in contributor docs")
-    text = "\n".join(r.text(f) for f in dict.fromkeys(r.agent_files + found + r.match(r"(^|/)CONTRIBUTING\.\w+$")))
+    text = "\n".join(r.text(f) for f in dict.fromkeys(r.agent_files + found + r.match(f"{POLICY_FILES}|{CONTRIBUTOR_FILES}")))
     rule = review_rule(text)
     yield Check(A, "Human review rule", 2, float(bool(rule)), f"“{rule[0].strip()[:110]}”" if rule else "No rule on who reviews or approves agent changes")
-    tools = "claude|copilot|cursor|codex|gemini|devin|amp|aider|openai|anthropic"
-    trailer = re.compile(rf"^Claude-Session:|^(Co-authored-by|Assisted-by|Generated-by):.*\b({tools})\b|"
-                         r"Generated with \[?(Claude|Codex|Cursor)", re.I | re.M)
-    tagged = [m for m in r.messages if trailer.search(m)]
-    yield Check(A, "AI attribution in history", 2, float(bool(tagged)) if r.messages else None,
-                f"{len(tagged)} of the last {len(r.messages)} commits carry an AI attribution" if r.messages
+    ratio, evidence = attribution_rule(text)
+    yield Check(A, "AI attribution rule", 1, ratio, evidence)
+    recent = r.messages[:RECENT]
+    tagged = sum(bool(AI_MARK.search(m)) for m in recent)
+    yield Check(A, "AI attribution in recent commits", 1, min(1.0, tagged / len(recent) / .05) if recent else None,
+                f"{tagged} of the last {len(recent)} commits are marked as written with AI. Unmarked ones may be too" if recent
                 else "The git history couldn't be read" if r.history_failed else "No commits to check")
     perms = r.match(r"^\.claude/settings\.json$|^\.codex/config\.toml$|"
                     r"^\.cursor/(permissions|cli)\.json$|^opencode\.jsonc?$|^\.gemini/settings\.json$")
@@ -349,6 +393,7 @@ def inputs(r: Repo, name: str) -> tuple[Iterable[str], Iterable[str]]:
         "README": r.match(r"^README(\.\w+)?$")[:1],
         "AI-use policy": r.match(f"{POLICY_FILES}|{CONTRIBUTOR_FILES}"),
         "Recorded decisions": r.match(DECISION_LOGS),
+        "AI attribution rule": r.agent_files + r.match(rf"{POLICY_FILES}|{CONTRIBUTOR_FILES}"),
         "Human review rule": r.agent_files + r.match(rf"{POLICY_FILES}|{CONTRIBUTOR_FILES}"),
     }.get(name, ()), r.agent_files if name == "Instructions are lean" else ()
 
@@ -408,8 +453,7 @@ def scan(r: Repo, progress: Callable[[str], object] = lambda title: None, extras
     for key, group in zip(AREAS, (verify, quality, guardrails, context, governance), strict=True):
         progress(AREAS[key][0])
         checks += [respect_permissions(r, c) for c in list(group(r))]
-    if risk := knowledge_risk(r):
-        risks.append(risk)
+    risks += [x for x in (knowledge_risk(r), agent_settings_risk(r)) if x]
     for title, run in extras:
         progress(title)
         for x in run():
