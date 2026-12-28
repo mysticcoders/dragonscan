@@ -12,7 +12,11 @@ To try it once, with [uv](https://docs.astral.sh/uv/):
 
     uvx dragonscan
 
-To install it:
+To install it with [Homebrew](https://brew.sh):
+
+    brew install mysticcoders/tap/dragonscan
+
+Or with uv:
 
     uv tool install dragonscan
 
@@ -21,8 +25,8 @@ To install it and be offered the optional tools it can use, on macOS or Linux:
     curl -fsSL https://dragonscan.ai/install.sh | sh
 
 If your shell can't find `dragonscan`, run `uv tool update-shell` and open a new terminal. `uv tool upgrade dragonscan`
-updates it, and `uv tool uninstall dragonscan` removes it. From a checkout, `python3 -m dragonscan` runs it without
-installing.
+updates it, and `uv tool uninstall dragonscan` removes it. If you used Homebrew, those are `brew upgrade dragonscan` and
+`brew uninstall dragonscan`. From a checkout, `python3 -m dragonscan` runs it without installing.
 
 ## Use
 
@@ -157,6 +161,9 @@ The rubric is in `dragonscan/checks.py` and `dragonscan/context.py`.
 
 1. Change the version in `pyproject.toml` in a pull request, and merge it.
 2. Publish a GitHub release tagged with that version, such as `v0.1.2`.
+3. Once it's on PyPI, put the new `.tar.gz` link and its SHA-256 from
+   [PyPI](https://pypi.org/project/dragonscan/#files) into `Formula/dragonscan.rb` in the
+   [Homebrew tap](https://github.com/mysticcoders/homebrew-tap).
 
 The release workflow runs the tests, builds the package and publishes it to PyPI. It stops if the tag doesn't match the
 version or isn't on `main`.
