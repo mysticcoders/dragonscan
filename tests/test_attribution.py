@@ -1,7 +1,8 @@
 """How AI work is recorded: a written rule, and whether recent commits follow it."""
 import pytest
 
-from dragonscan.checks import attribution_rule, scan
+from dragonscan.checks import scan
+from dragonscan.governance import attribution_rule
 from dragonscan.repo import Repo
 
 RULE, RECENT = "AI attribution rule", "AI attribution in recent commits"
