@@ -9,9 +9,9 @@ from typing import Any
 
 from .advice import suggest
 from .agent_settings import agent_settings_risk
-from .commands import LINT_CMD, TEST_CMD
+from .commands import LINT_CMD, runs_lint, runs_tests
 from .context import context
-from .repo import BUILD_FILES, CONTRIBUTOR_FILES, DECISION_LOGS, POLICY_FILES, RECIPE_FILES, SCOPES, TASK, TYPED, Repo, recipe_tool, uncomment
+from .repo import BUILD_FILES, CONTRIBUTOR_FILES, DECISION_LOGS, INLINE_TESTS, POLICY_FILES, RECIPE_FILES, SCOPES, TASK, TYPED, Repo, recipe_tool, uncomment
 from .risks import Risk, knowledge_risk
 from .rubric import AREAS, Check, grade, pct
 
@@ -133,14 +133,14 @@ def static_types(r: Repo) -> tuple[float | None, str]:
 def verify(r: Repo) -> Iterator[Check]:
     A = "verify"
     entry = r.match(r"(^|/)\.?(justfile|makefile)$|^Taskfile\.ya?ml$|^(gradlew|mvnw)$|^\.?mise\.toml$|"
-                    r"^\.devcontainer/|^(bin|scripts?)/(setup|bootstrap)[^/]*$|^package\.json$|^(Cargo\.toml|go\.mod|pom\.xml|pyproject\.toml)$")
+                    r"^\.devcontainer/|^(bin|scripts?)/(setup|bootstrap)[^/]*$|^package\.json$|^(Cargo\.toml|go\.mod|pom\.xml|pyproject\.toml|(package|workspace)\.blood)$")
     yield Check(A, "Standard setup or build entry point", 6, float(bool(entry)),
                 f"Found {', '.join(entry[:4])}" if entry else "No task runner, build wrapper or setup script")
 
     docs = r.agent_files + r.match(ROOT_DOCS)
     doc_text = without_installs(r.expand("\n".join(r.text(f) for f in docs)))
-    documented = bool(TEST_CMD.search(doc_text))
-    exists = documented or bool(TEST_CMD.search(r.recipe_text))
+    documented = runs_tests(doc_text, r.has_blood)
+    exists = documented or runs_tests(r.recipe_text, r.has_blood)
     yield Check(A, "Test command is documented", 6, 1.0 if documented else .5 if exists else 0.0,
                 "Test command found in the docs" if documented else
                 "A test recipe exists, but the docs don't mention it" if exists else "No test command found in docs")
@@ -155,8 +155,8 @@ def verify(r: Repo) -> Iterator[Check]:
     checked, evidence = static_types(r)
     yield Check(A, "Static types", 4, checked, evidence)
 
-    cfg = r.match(r"(^|/)(\.?eslint(rc|\.config)[^/]*|\.oxlintrc\.jsonc?|oxlint\.config\.\w+|biome\.jsonc?|\.prettierrc[^/]*|\.?ruff\.toml|\.flake8|"
-                  r"\.swiftlint\.yml|\.swift-?format|detekt[^/]*\.yml|\.golangci\.ya?ml|\.?rustfmt\.toml|"
+    cfg = r.match(r"(^|/)(\.?eslint(rc|\.config)[^/]*|\.oxlintrc\.jsonc?|oxlint\.config\.\w+|blood-lint\.json|biome\.jsonc?|\.prettierrc[^/]*|\.?ruff\.toml|"
+                  r"\.flake8|\.swiftlint\.yml|\.swift-?format|detekt[^/]*\.yml|\.golangci\.ya?ml|\.?rustfmt\.toml|"
                   r"\.rubocop\.yml|checkstyle[^/]*\.xml|\.pre-commit-config\.yaml)$")
     builds = "\n".join(r.text(f) for f in r.match(BUILD_FILES))
     lint = bool(cfg) or bool(LINT_CMD.search(builds.replace("tsc", "")))
@@ -239,9 +239,9 @@ def guardrails(r: Repo) -> Iterator[Check]:
     b = "" if ci else "ci"
     full = ci_commands(r)
     yield Check(A, "CI pipeline", 5, float(bool(ci)), f"Found {', '.join(ci[:3])}" if ci else "No CI configuration in the repo", root=b)
-    ok = bool(TEST_CMD.search(full))
+    ok = runs_tests(full, r.has_blood)
     yield Check(A, "CI runs tests", 6, float(ok), "CI invokes a test command" if ok else "No test command found in CI", root=b)
-    ok = bool(LINT_CMD.search(full))
+    ok = runs_lint(full, r.has_blood)
     yield Check(A, "CI runs lint or type checks", 3, float(ok), "CI invokes a linter or type checker" if ok else "No lint or type check found in CI", root=b)
     ok = pull_request_trigger(r)
     yield Check(A, "Checks run on pull requests", 2, float(ok), "CI has a pull or merge request trigger" if ok else "No pull or merge request trigger found",
@@ -382,7 +382,7 @@ def inputs(r: Repo, name: str) -> tuple[Iterable[str], Iterable[str]]:
         "Checks run on pull requests": r.ci_files,
         "Linter or formatter configured": r.match(BUILD_FILES),
         "Static types": r.match(r"(^|/)pyproject\.toml$"),
-        "Automated tests": r.tests + [f for f in r.source if f.endswith(".rs")],
+        "Automated tests": r.tests + [f for f in r.source if f.endswith(tuple(INLINE_TESTS))],
         "Instructions name exact commands": r.agent_files,
         "README": r.match(r"^README(\.\w+)?$")[:1],
         "AI-use policy": r.match(f"{POLICY_FILES}|{CONTRIBUTOR_FILES}"),
@@ -431,9 +431,9 @@ def unscored(c: Check, why: str) -> Check:
 
 
 def has_no_tests(r: Repo) -> bool:
-    """Whether it's certain there are none. Rust tests can sit inside source, so an unread source file leaves doubt."""
+    """Whether it's certain there are none. Rust and Blood tests can sit inside source, so an unread source file leaves doubt."""
     return bool(r.source) and not r.tests and not r.denied("source") and not any(map(r.inline_tests, r.source)) and \
-        not any(f.endswith(".rs") for f in r.unread)
+        not any(f.endswith(tuple(INLINE_TESTS)) for f in r.unread)
 
 
 def scan(r: Repo, progress: Callable[[str], object] = lambda title: None, extras: Iterable[Step] = ()) -> dict[str, Any]:

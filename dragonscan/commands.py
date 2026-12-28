@@ -30,3 +30,16 @@ TEST_CMD = re.compile(r"\b(pytest|unittest|tox|jest|vitest|mocha|playwright test
 LINT_CMD = re.compile(r"\b(eslint|oxlint|biome|prettier|ruff|flake8|pylint|black|mypy|pyright|ktlint\w*|detekt|spotless\w*|"
                       r"checkstyle\w*|swiftlint|swift-format|swiftformat|clippy|cargo fmt|rustfmt|gofmt|go vet|golangci-lint|"
                       r"rubocop|shellcheck|tsc|deno (lint|fmt)|pre-commit)\b", re.I)
+
+# Blood's own commands, including `"$BLOOD_BIN" --frozen test`. "Blood test" is also a medical phrase, so these count only in Blood projects.
+BLOOD = r"(?<![\w-])blood(?:_bin)?(?:\.exe)?[\"'}]*(?:[ \t]+(?:--db(?:=|[ \t]+)[^\s;&|]+|-[^\s;&|]*|\"?\$[^\s;&|]+)){0,6}[ \t]+"
+BLOOD_TEST = re.compile(rf"{BLOOD}test(?![\w-])", re.I)
+BLOOD_LINT = re.compile(rf"{BLOOD}(check|lint)(?![\w-])", re.I)  # check covers types
+
+
+def runs_tests(text: str, blood: bool) -> bool:
+    return bool(TEST_CMD.search(text) or blood and BLOOD_TEST.search(text))
+
+
+def runs_lint(text: str, blood: bool) -> bool:
+    return bool(LINT_CMD.search(text) or blood and BLOOD_LINT.search(text))
