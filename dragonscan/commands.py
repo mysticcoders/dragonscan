@@ -1,0 +1,32 @@
+"""Patterns that recognize test and lint commands in CI, docs and build files.
+
+They're matched against prose too, so a tool whose name is an ordinary word needs more than the word. Repeats are
+bounded, so hostile text can't slow them down.
+"""
+import re
+
+VALUED = r"(?:--filter|-F|--prefix|-C|--dir|--cwd|--workspace)"  # flags followed by a value, which could be a folder named "test"
+FLAGS = rf"(?:[ \t]+(?:{VALUED}(?:=|[ \t]+)[^\s;&|]+|(?!{VALUED}[=\s])-[^\s;&|]*)){{0,8}}"
+SAME = r"[^\n;&|`]"  # still inside one command
+WORD = r"(?![\w./-])"  # the name ends here, though "test:unit" is fine
+
+PACKAGE_TEST = (rf"\b(?:npm|yarn|pnpm|bun){FLAGS}(?:[ \t]+run{FLAGS})?[ \t]+test\b|\bp?npm{FLAGS}[ \t]+t(?![\w:./-])|"
+                rf"\byarn[ \t]+(?:workspace[ \t]+[^\s;&|]+|workspaces(?:[ \t]+foreach)?{FLAGS})(?:[ \t]+run)?[ \t]+test\b")
+TURBO_TEST = (rf"\bturbo{FLAGS}[ \t]+test{WORD}|"
+              rf"\bturbo{FLAGS}[ \t]+run(?:{FLAGS}[ \t]+[\w@/][\w@/:.-]{{0,79}}){{0,8}}?{FLAGS}[ \t]+test{WORD}")
+NX_TEST = (rf"\bnx[ \t]+(?:test{WORD}|affected:test{WORD}|run[ \t]+[\w@/.-]{{1,80}}:test{WORD}|"
+           rf"(?:affected|run-many)\b{SAME}{{0,120}}?[ \t](?:-t|--targets?)(?:=|[ \t]+)(?:[\w:-]{{1,40}}[ \t,]+){{0,8}}?test{WORD})")
+# nox runs whatever its sessions say, so picking sessions only counts if one is named for tests.
+NOX_PICK = r"[ \t](?:-[sekt]|--(?:sessions?|keywords|tags))(?:=|[ \t]+)"
+NOX_TEST = (rf"(?:^|[`$;&|:-]|\b(?:run|uvx)|[ \t]-m)[ \t]*(?-i:nox)(?!{SAME}{{0,120}}[ \t](?:--install-only|-l|--list)\b)"
+            rf"(?:{SAME}{{0,120}}?{NOX_PICK}{SAME}{{0,120}}?test|(?=[ \t]*(?:$|[;&|`#])|[ \t]+-)(?!{SAME}{{0,120}}{NOX_PICK}))")
+
+TEST_CMD = re.compile(r"\b(pytest|unittest|tox|jest|vitest|mocha|playwright test|cargo (test|nextest)|go test|"
+                      r"swift test|rspec|phpunit|dotnet test|ctest|bun test|node --test|deno (task )?test|hatch (run )?test|"
+                      r"manage\.py test|rake (test|spec)|mix test(?! (and|or|with|data|code)\b))\b|"
+                      r"\bxcodebuild\b[^\n]*(\\\n[^\n]*)*\btest\b|"
+                      r"(gradlew?|mvnw?)\b[^\n]*\b(test|check|build|verify)\b|"
+                      rf"{PACKAGE_TEST}|{TURBO_TEST}|{NX_TEST}|{NOX_TEST}", re.I | re.M)
+LINT_CMD = re.compile(r"\b(eslint|oxlint|biome|prettier|ruff|flake8|pylint|black|mypy|pyright|ktlint\w*|detekt|spotless\w*|"
+                      r"checkstyle\w*|swiftlint|swift-format|swiftformat|clippy|cargo fmt|rustfmt|gofmt|go vet|golangci-lint|"
+                      r"rubocop|shellcheck|tsc|deno (lint|fmt)|pre-commit)\b", re.I)

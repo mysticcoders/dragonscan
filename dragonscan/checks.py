@@ -9,18 +9,12 @@ from typing import Any
 
 from .advice import suggest
 from .agent_settings import agent_settings_risk
+from .commands import LINT_CMD, TEST_CMD
 from .context import context
 from .repo import BUILD_FILES, CONTRIBUTOR_FILES, DECISION_LOGS, POLICY_FILES, RECIPE_FILES, SCOPES, TASK, TYPED, Repo, recipe_tool, uncomment
 from .risks import Risk, knowledge_risk
 from .rubric import AREAS, Check, grade, pct
 
-TEST_CMD = re.compile(r"\b(pytest|unittest|tox|jest|vitest|mocha|playwright test|cargo (test|nextest)|go test|"
-                      r"swift test|rspec|phpunit|dotnet test|ctest|bun test|node --test)\b|"
-                      r"\bxcodebuild\b[^\n]*(\\\n[^\n]*)*\btest\b|"
-                      r"(gradlew?|mvnw?)\b[^\n]*\b(test|check|build|verify)\b|\b(npm|yarn|pnpm) (run )?test\b", re.I)
-LINT_CMD = re.compile(r"\b(eslint|biome|prettier|ruff|flake8|pylint|black|mypy|pyright|ktlint\w*|detekt|spotless\w*|"
-                      r"checkstyle\w*|swiftlint|swift-format|swiftformat|clippy|cargo fmt|rustfmt|gofmt|golangci-lint|"
-                      r"rubocop|shellcheck|tsc|pre-commit)\b", re.I)
 QUIET = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'|#[^\n]*")  # strings and comments
 ROOT_DOCS = r"^(README|CONTRIBUTING)(\.\w+)?$"
 INSTALL = re.compile(r"\b((pip3?|pipx|uv|npm|pnpm|yarn|bun|brew|apt|apt-get|gem|cargo|poetry|pdm|conda|go|dnf|apk|choco)"
@@ -161,7 +155,7 @@ def verify(r: Repo) -> Iterator[Check]:
     checked, evidence = static_types(r)
     yield Check(A, "Static types", 4, checked, evidence)
 
-    cfg = r.match(r"(^|/)(\.?eslint(rc|\.config)[^/]*|biome\.jsonc?|\.prettierrc[^/]*|\.?ruff\.toml|\.flake8|"
+    cfg = r.match(r"(^|/)(\.?eslint(rc|\.config)[^/]*|\.oxlintrc\.jsonc?|oxlint\.config\.\w+|biome\.jsonc?|\.prettierrc[^/]*|\.?ruff\.toml|\.flake8|"
                   r"\.swiftlint\.yml|\.swift-?format|detekt[^/]*\.yml|\.golangci\.ya?ml|\.?rustfmt\.toml|"
                   r"\.rubocop\.yml|checkstyle[^/]*\.xml|\.pre-commit-config\.yaml)$")
     builds = "\n".join(r.text(f) for f in r.match(BUILD_FILES))
