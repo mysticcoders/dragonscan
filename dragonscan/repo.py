@@ -10,13 +10,13 @@ from functools import cached_property
 from pathlib import Path, PurePosixPath
 
 CODE = {".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".java", ".kt", ".swift", ".go", ".rs",
-        ".rb", ".php", ".cs", ".scala", ".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".vue", ".svelte", ".sh"}
+        ".rb", ".php", ".cs", ".scala", ".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".vue", ".svelte", ".sh", ".blood"}
 TYPED = {".ts", ".tsx", ".java", ".kt", ".swift", ".go", ".rs", ".cs", ".scala", ".c", ".cc", ".cpp",
-         ".h", ".hpp", ".m"}
+         ".h", ".hpp", ".m", ".blood"}
 SKIP = re.compile(r"(^|/)(node_modules|vendor|vendored|third_party|dist|build|generated|__generated__|Pods|"
-                  r"\.venv|site-packages)/|\.min\.(js|css)$|\.(pb|g|generated)\.\w+$|_pb2\.py$", re.I)
+                  r"\.venv|site-packages)/|\.min\.(js|css)$|\.(pb|g|generated)\.\w+$|_pb2\.py$|(^|/)(package|workspace)\.blood$", re.I)
 TEST = re.compile(r"(^|/)(tests?|__tests__|specs?|e2e|\w*Tests|androidTest|integrationTest)/|"
-                  r"(^|/)test_[^/]+$|(^|/)tests?\.rs$|[._-](test|spec)\.\w+$|_test\.\w+$|(Test|Tests|IT|Spec)\.(java|kt|swift|cs|scala)$")
+                  r"(^|/)test_[^/]+$|(^|/)tests?\.rs$|[._-](test|spec)\.\w+$|_test\.\w+$|_tests\.blood$|(Test|Tests|IT|Spec)\.(java|kt|swift|cs|scala)$")
 MAX_BYTES = 1_000_000
 # A scanned repo's own git config must not be able to launch programs.
 GIT = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"]
@@ -38,6 +38,8 @@ CONTRIBUTOR_FILES = r"(^|/)CONTRIBUTING\.\w+$|pull_request_template|merge_reques
 CI_FILES = (r"^\.github/workflows/[^/]+\.ya?ml$|^\.gitlab-ci\.ya?ml$|^\.gitlab/.*\.ya?ml$|"
             r"^\.circleci/config\.ya?ml$|^azure-pipelines\.ya?ml$|^Jenkinsfile$|^bitbucket-pipelines\.yml$")
 RECIPE_FILES = r"(^|/)\.?(justfile|makefile)$|\.(mk|just)$"
+# Languages that let tests sit inside source files, and the line that starts one.
+INLINE_TESTS = {".rs": re.compile(r"(\s*)#\[(cfg\(test\)|(\w+::)*test\b)"), ".blood": re.compile(r'()test\s+(r#*)?"')}
 BUILD_FILES = r"(^|/)(build\.gradle(\.kts)?|pom\.xml|pyproject\.toml|package\.json)$"
 
 
@@ -207,19 +209,27 @@ class Repo:
         t = set(self.tests)
         return [f for f in self.code if f not in t]
 
+    @cached_property
+    def has_blood(self) -> bool:
+        """Whether this is a Blood project, so that "blood test" means the command and not the medical kind."""
+        return any(f.endswith(".blood") for f in self.files)
+
     def loc(self, name: str) -> int:
         return sum(1 for line in self.text(name).splitlines() if line.strip())
 
     def inline_tests(self, name: str) -> int:
-        """Non-blank lines of Rust unit tests that live inside a source file. Relies on rustfmt's indentation."""
-        if not name.endswith(".rs"):
+        """Non-blank lines of Rust or Blood tests that live inside a source file. Relies on the usual indentation."""
+        starts = INLINE_TESTS.get(PurePosixPath(name).suffix)
+        if not starts:
             return 0
         lines, count, i = self.text(name).splitlines(), 0, 0
         while i < len(lines):
-            m = re.match(r"(\s*)#\[(cfg\(test\)|(\w+::)*test\b)", lines[i])
+            m = starts.match(lines[i])
             start, i = i, i + 1
             if not m:
                 continue
+            if name.endswith(".blood"):  # the test's own first line, where Rust has an attribute above it
+                i = start
             while i < len(lines) and lines[i].lstrip().startswith(("#[", "//")):
                 i += 1
             if i == len(lines) or lines[i].rstrip().endswith(";"):
