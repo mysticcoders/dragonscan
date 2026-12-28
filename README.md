@@ -161,9 +161,9 @@ The rubric is in `dragonscan/checks.py` and `dragonscan/context.py`.
 
 1. Change the version in `pyproject.toml` in a pull request, and merge it.
 2. Publish a GitHub release tagged with that version, such as `v0.1.2`.
-3. Once it's on PyPI, put the new `.tar.gz` link and its SHA-256 from
-   [PyPI](https://pypi.org/project/dragonscan/#files) into `Formula/dragonscan.rb` in the
-   [Homebrew tap](https://github.com/mysticcoders/homebrew-tap).
+
+The [Homebrew tap](https://github.com/mysticcoders/homebrew-tap) picks up the new version from PyPI within about six hours. To
+update it right away, run `gh workflow run update-dragonscan.yml -R mysticcoders/homebrew-tap`.
 
 The release workflow runs the tests, builds the package and publishes it to PyPI. It stops if the tag doesn't match the
 version or isn't on `main`.
