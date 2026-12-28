@@ -1,6 +1,6 @@
 [project]
 name = "dragonscan"
-version = "0.2.0"
+version = "0.2.1"
 description = "Is your codebase ready for AI agents? Local, read-only readiness scan."
 readme = "README.md"
 requires-python = ">=3.11"

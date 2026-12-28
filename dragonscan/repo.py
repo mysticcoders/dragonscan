@@ -42,7 +42,8 @@ BUILD_FILES = r"(^|/)(build\.gradle(\.kts)?|pom\.xml|pyproject\.toml|package\.js
 
 
 PACKAGE_TOOLS = ("npm run", "pnpm", "pnpm run", "yarn", "yarn run", "bun run")
-TASK = re.compile(r"(?<![\w-])(npm run|pnpm run|yarn run|bun run|npm|pnpm|yarn|just|make) ([\w@][\w:./@-]*)")
+TASK = re.compile(r"(?<![\w-])(npm run|pnpm run|yarn run|bun run|npm|pnpm|yarn|just|make)"
+                  r"(?:(?<=make)(?: +(?:-C *[\w./-]+|--directory[ =][\w./-]+|-[jks]\d*|--silent)){1,4})? ([\w@][\w:./@-]*)")
 
 
 @dataclass(frozen=True)
