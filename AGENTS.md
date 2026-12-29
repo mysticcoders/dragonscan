@@ -48,8 +48,8 @@ count as one gap.
 
 ## Changing the rubric
 
-Checks live in `dragonscan/checks.py` and `dragonscan/context.py`. Each one yields a `Check` with a weight, a ratio from 0 to 1,
-and the evidence.
+Each area's checks live in a file named after it: `verify.py`, `quality.py`, `guardrails.py`, `context.py` and `governance.py` in
+`dragonscan/`. `checks.py` runs them. Each check yields a `Check` with a weight, a ratio from 0 to 1, and the evidence.
 
 - Use `None` as the ratio when a check doesn't apply. Don't score it 0.
 - A file that couldn't be read isn't an empty file. If it could change the answer, leave the check unscored.

@@ -155,7 +155,8 @@ score above 49.
     uv run ruff check .
     uv run mypy
 
-The rubric is in `dragonscan/checks.py` and `dragonscan/context.py`.
+Each scoring area has its own file in `dragonscan/`: `verify.py`, `quality.py`, `guardrails.py`, `context.py` and
+`governance.py`. `checks.py` runs them and works out the score.
 
 ### Releasing
 

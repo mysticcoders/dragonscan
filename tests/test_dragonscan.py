@@ -3,9 +3,10 @@ import subprocess
 
 import pytest
 
-from dragonscan.checks import duplication, scan
+from dragonscan.checks import scan
 from dragonscan.cli import main
 from dragonscan.context import stale_references
+from dragonscan.quality import duplication
 from dragonscan.repo import Repo
 from dragonscan.report import as_html, gap_count
 

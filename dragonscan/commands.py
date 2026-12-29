@@ -35,6 +35,13 @@ LINT_CMD = re.compile(r"\b(eslint|oxlint|biome|prettier|ruff|flake8|pylint|black
 BLOOD = r"(?<![\w-])blood(?:_bin)?(?:\.exe)?[\"'}]*(?:[ \t]+(?:--db(?:=|[ \t]+)[^\s;&|]+|-[^\s;&|]*|\"?\$[^\s;&|]+)){0,6}[ \t]+"
 BLOOD_TEST = re.compile(rf"{BLOOD}test(?![\w-])", re.I)
 BLOOD_LINT = re.compile(rf"{BLOOD}(check|lint)(?![\w-])", re.I)  # check covers types
+INSTALL = re.compile(r"\b((pip3?|pipx|uv|npm|pnpm|yarn|bun|brew|apt|apt-get|gem|cargo|poetry|pdm|conda|go|dnf|apk|choco)"
+                     r"(\s+-\S+)*(\s+(pip|tool|global))?\s+(install|add)|npm\s+(ci|i))\b[^\n;&|`]*", re.I)
+
+
+def without_installs(text: str) -> str:
+    """Installing a tool isn't running it."""
+    return INSTALL.sub(" ", re.sub(r"\\\n\s*", " ", text))
 
 
 def runs_tests(text: str, blood: bool) -> bool:
