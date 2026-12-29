@@ -136,6 +136,7 @@ def context(r: Repo) -> Iterator[Check]:
         yield Check(A, "Instructions are lean", 2, grade(n, 1000, 4000), f"Longest is {longest} at {n:,} words")
         cmds = re.findall(r"(?:^|`|\$ )((?:\./)?(?:just|make|npm|pnpm|yarn|bun|gradlew|gradle|mvnw?|cargo|go|pytest|python3?|uv|swift|"
                           r"xcodebuild|docker|dotnet|bundle|"
+                          r"mise|task(?= [a-z][\w:-]*(?:`|$))|"
                           r"blood(?= (?:test|check|lint|build|run|pkg|load|map|show|new)\b)|[\w./-]+\.sh)(?![\w.-]) ?[^`\n]*)", text, re.M)
         yield Check(A, "Instructions name exact commands", 3, min(1.0, len(set(cmds)) / 3), f"{len(set(cmds))} runnable commands found")
         total, stale = stale_references(r)

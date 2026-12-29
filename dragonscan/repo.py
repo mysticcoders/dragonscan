@@ -1,13 +1,16 @@
 """Read a git repository without executing anything from it."""
 import json
 import os
+import posixpath
 import re
 import subprocess
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePosixPath
+
+from .taskfiles import MISE_CONFIG, MISE_SCRIPTS, TASKFILE, mise_commands, parse_mise, parse_mise_script, parse_taskfile
 
 CODE = {".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".java", ".kt", ".swift", ".go", ".rs",
         ".rb", ".php", ".cs", ".scala", ".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".vue", ".svelte", ".sh", ".blood"}
@@ -38,15 +41,17 @@ CONTRIBUTOR_FILES = r"(^|/)CONTRIBUTING\.\w+$|pull_request_template|merge_reques
 CI_FILES = (r"^\.github/workflows/[^/]+\.ya?ml$|^\.gitlab-ci\.ya?ml$|^\.gitlab/.*\.ya?ml$|"
             r"^\.circleci/config\.ya?ml$|^azure-pipelines\.ya?ml$|^Jenkinsfile$|^bitbucket-pipelines\.yml$")
 ACTION_FILES = r"(^|/)action\.ya?ml$"
-RECIPE_FILES = r"(^|/)\.?(justfile|makefile)$|\.(mk|just)$"
+RECIPE_FILES = rf"(^|/)\.?(justfile|makefile)$|\.(mk|just)$|{TASKFILE}|{MISE_CONFIG}"
 # Languages that let tests sit inside source files, and the line that starts one.
 INLINE_TESTS = {".rs": re.compile(r"(\s*)#\[(cfg\(test\)|(\w+::)*test\b)"), ".blood": re.compile(r'()test\s+(r#*)?"')}
 BUILD_FILES = r"(^|/)(build\.gradle(\.kts)?|pom\.xml|pyproject\.toml|package\.json)$"
 
 
 PACKAGE_TOOLS = ("npm run", "pnpm", "pnpm run", "yarn", "yarn run", "bun run")
-TASK = re.compile(r"(?<![\w-])(npm run|pnpm run|yarn run|bun run|npm|pnpm|yarn|just|make)"
-                  r"(?:(?<=make)(?: +(?:-C *[\w./-]+|--directory[ =][\w./-]+|-[jks]\d*|--silent)){1,4})? ([\w@][\w:./@-]*)")
+TASK = re.compile(r"(?<![\w-])(npm run|pnpm run|yarn run|bun run|npm|pnpm|yarn|just|make|task|mise tasks run|mise run|mise r|mise)"
+                  r"(?:(?<=make)(?: +(?:-C *[\w./-]+|--directory[ =][\w./-]+|-[jks]\d*|--silent)){1,4}"
+                  r"|(?<=task)(?: +(?:-[dtC] *[\w./-]+|--(?:dir|taskfile)[ =][\w./-]+|-[fpsvy]{1,5}|--(?:force|parallel|silent|verbose|yes))){1,4}"
+                  r"|(?<=mise run)(?: +(?:-j *\d+|--jobs[ =]\d+|-[fqrS]{1,4}|--(?:force|quiet|raw|silent))){1,4})? ([\w@][\w:./@-]*)")
 
 
 @dataclass(frozen=True)
@@ -63,7 +68,8 @@ SCOPES = {
     "docs": Scope("Docs and agent instructions", "README, CONTRIBUTING, AGENTS.md, CLAUDE.md and similar, policies, decision logs, PR templates. "
                   "Also asks git whether paths they mention are ignored.",
                   "Checks that commands and rules are written down and still accurate. The report can quote a line."),
-    "config": Scope("Build and CI configuration", "CI workflows, the repo's own GitHub actions, Makefiles, justfiles, package manifests and "
+    "config": Scope("Build and CI configuration", "CI workflows, the repo's own GitHub actions, Makefiles, justfiles, Taskfiles, mise tasks, "
+                    "package manifests and "
                     "shared AI agent settings.",
                     "Looks for test, lint and pull request steps, and risky agent settings. They are read as text and never run."),
     "history": Scope("Recent git history", "The last 500 commits: messages, with any names and emails in them, author names, and which files changed.",
@@ -131,6 +137,7 @@ class Repo:
         """The exact files each scope would let a scan read, worked out from names alone."""
         docs = self.match(rf"{AGENT_FILES}|{POLICY_FILES}|{CONTRIBUTOR_FILES}|{DECISION_LOGS}|^(README|CONTRIBUTING)(\.\w+)?$")
         config = [f for f in self.match(f"{CI_FILES}|{ACTION_FILES}|{RECIPE_FILES}|{BUILD_FILES}|{AGENT_SETTINGS}") if f not in set(docs)]
+        config += [f for f in self.match(MISE_SCRIPTS) if PurePosixPath(f).suffix.lower() not in CODE and f not in {*docs, *config}]
         taken = {*docs, *config}
         return {"source": [f for f in self.code if f not in taken], "docs": docs, "config": config}
 
@@ -255,6 +262,8 @@ class Repo:
         root: set[str] = set()
         for f in self.match(RECIPE_FILES):
             tool = recipe_tool(f)
+            if tool in ("task", "mise"):
+                continue
             rule: list[str] | None = None
             for line in self.text(f).splitlines():
                 if rule is not None and line[:1] in (" ", "\t"):
@@ -284,7 +293,23 @@ class Repo:
                     out.setdefault(command, []).append(rule)
                     if f == "package.json":
                         root.add(command)
+        for command, rule in self._listed_tasks():
+            out.setdefault(command, []).append(rule)
         return out, opaque, root
+
+    def _listed_tasks(self) -> Iterator[tuple[str, list[str]]]:
+        """(command, what it runs) for tasks in Taskfiles and mise configuration, including Taskfiles that others include."""
+        parsed = {f: parse_taskfile(self.text(f)) for f in self.match(TASKFILE)}
+        for f, (tasks, includes) in parsed.items():
+            yield from ((f"task {name}", rule) for name, rule in tasks.items())
+            for space, path in includes.items():
+                target = posixpath.normpath(posixpath.join(posixpath.dirname(f), path))
+                for g in parsed:
+                    if g == target or (posixpath.dirname(g) or ".") == target:
+                        yield from ((f"task {space}:{name}", rule) for name, rule in parsed[g][0].items())
+        listed = [task for f in self.match(MISE_CONFIG) for task in parse_mise(self.text(f)).items()]
+        for name, rule in listed + [parse_mise_script(f, self.text(f)) for f in self.match(MISE_SCRIPTS)]:
+            yield from ((command, rule) for command in mise_commands(name))
 
     @property
     def recipes(self) -> dict[str, list[list[str]]]:
@@ -405,6 +430,10 @@ def uncomment(text: str) -> str:
 
 def recipe_tool(name: str) -> str:
     """Which tool a recipe file belongs to."""
+    if name.lower().endswith((".yml", ".yaml")):
+        return "task"
+    if name.lower().endswith(".toml"):
+        return "mise"
     return "just" if PurePosixPath(name).name.lower().endswith(("justfile", ".just")) else "make"
 
 

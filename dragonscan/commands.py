@@ -21,7 +21,7 @@ NOX_PICK = r"[ \t](?:-[sekt]|--(?:sessions?|keywords|tags))(?:=|[ \t]+)"
 NOX_TEST = (rf"(?:^|[`$;&|:-]|\b(?:run|uvx)|[ \t]-m)[ \t]*(?-i:nox)(?!{SAME}{{0,120}}[ \t](?:--install-only|-l|--list)\b)"
             rf"(?:{SAME}{{0,120}}?{NOX_PICK}{SAME}{{0,120}}?test|(?=[ \t]*(?:$|[;&|`#])|[ \t]+-)(?!{SAME}{{0,120}}{NOX_PICK}))")
 
-TEST_CMD = re.compile(r"\b(pytest|unittest|tox|jest|vitest|mocha|playwright test|cargo (test|nextest)|go test|"
+TEST_CMD = re.compile(r"\b(pytest|unittest|tox|jest|vitest|mocha|playwright test|cargo (test|nextest)|go test|gotestsum|"
                       r"swift test|rspec|phpunit|dotnet test|ctest|bun test|node --test|deno (task )?test|hatch (run )?test|"
                       r"manage\.py test|rake (test|spec)|mix test(?! (and|or|with|data|code)\b))\b|"
                       r"\bxcodebuild\b[^\n]*(\\\n[^\n]*)*\btest\b|"
