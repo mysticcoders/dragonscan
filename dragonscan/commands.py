@@ -44,6 +44,18 @@ def without_installs(text: str) -> str:
     return INSTALL.sub(" ", re.sub(r"\\\n\s*", " ", text))
 
 
+# A command that only prints, with what it prints. It stops at $( and backticks, because what's inside those does run.
+PRINTED = r"\"(?:[^\"\\\n$`]|\\.|\$(?!\())*\"|'[^'\n]*'"
+MESSAGE = re.compile(rf"(?<![\w./-])(?:echo|printf|throw|Write-(?:Host|Output|Error|Warning))\b(?:{PRINTED}|[^\n;&|\"'`$]|\$(?!\())*", re.I)
+# Quoted text is matched first, so that a # inside it doesn't start a comment.
+COMMENT = re.compile(r"(\"[^\"\n]*\"|'[^'\n]*')|(?<=[ \t])#[ \t].*")
+
+
+def without_mentions(text: str) -> str:
+    """Printing a tool's name, or naming it in a comment, isn't running it."""
+    return COMMENT.sub(lambda m: m[1] or "", MESSAGE.sub(" ", text))
+
+
 def runs_tests(text: str, blood: bool) -> bool:
     return bool(TEST_CMD.search(text) or blood and BLOOD_TEST.search(text))
 

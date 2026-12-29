@@ -3,7 +3,7 @@ import re
 from collections.abc import Iterator
 from pathlib import PurePosixPath
 
-from .commands import LINT_CMD, runs_tests, without_installs
+from .commands import LINT_CMD, runs_tests, without_installs, without_mentions
 from .repo import BUILD_FILES, TYPED, Repo
 from .rubric import Check, pct
 
@@ -76,7 +76,7 @@ def verify(r: Repo) -> Iterator[Check]:
     docs = r.agent_files + r.match(ROOT_DOCS)
     doc_text = without_installs(r.expand("\n".join(r.text(f) for f in docs)))
     documented = runs_tests(doc_text, r.has_blood)
-    exists = documented or runs_tests(r.recipe_text, r.has_blood)
+    exists = documented or runs_tests(without_mentions(r.recipe_text), r.has_blood)
     yield Check(A, "Test command is documented", 6, 1.0 if documented else .5 if exists else 0.0,
                 "Test command found in the docs" if documented else
                 "A test recipe exists, but the docs don't mention it" if exists else "No test command found in docs")
