@@ -10,7 +10,7 @@ from .advice import suggest
 from .agent_settings import agent_settings_risk
 from .context import context
 from .governance import governance
-from .guardrails import ci_commands, guardrails
+from .guardrails import ci_commands, guardrails, local_actions
 from .quality import quality
 from .repo import BUILD_FILES, CONTRIBUTOR_FILES, DECISION_LOGS, INLINE_TESTS, POLICY_FILES, RECIPE_FILES, SCOPES, TASK, Repo, recipe_tool
 from .risks import Risk, knowledge_risk
@@ -75,7 +75,7 @@ def inputs(r: Repo, name: str) -> tuple[Iterable[str], Iterable[str]]:
         docs = r.agent_files + r.match(ROOT_DOCS)
         return {*docs, *called(r.expand("\n".join(map(r.text, docs)))), *r.match(RECIPE_FILES), *r.match(r"^package\.json$")}, ()
     if name in ("CI runs tests", "CI runs lint or type checks"):
-        return {*r.ci_files, *called(ci_commands(r))}, ()
+        return {*r.ci_files, *local_actions(r), *called(ci_commands(r))}, ()
     if name == "Instructions are accurate":
         return called("\n".join(map(r.text, r.agent_files))) - set(r.source), r.agent_files
     return {

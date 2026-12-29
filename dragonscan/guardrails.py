@@ -8,11 +8,31 @@ from .rubric import Check
 
 # CI keys that label or cache things, so a tool named there wasn't necessarily run.
 LABEL = re.compile(r"^\s*(-\s+)?(name|key|restore-keys|path|id|if|needs|description|group)\s*:|^\s*-?\s*[\w-]+:\s*$|\buses:.*/setup-", re.I)
+ACTION_PATH = re.compile(r"\$\{\{\s{0,9}github\.action_path\s{0,9}\}\}|\$\{?GITHUB_ACTION_PATH\}?")  # the folder an action is in
+
+
+def local_actions(r: Repo) -> dict[str, str]:
+    """The repo's own GitHub actions that its workflows use, directly or through each other, and the steps each one runs.
+
+    Only the `runs` section counts, because inputs and descriptions can mention a tool without running it.
+    Variables for the action's folder are filled in, so that scripts beside it can be followed.
+    """
+    found: dict[str, str] = {}
+    queue = [uncomment(r.text(f)) for f in r.ci_files if f.startswith(".github/")]
+    while queue:
+        for path in re.findall(r"^[ \t]*(?:-[ \t]+)?uses[ \t]*:[ \t]*[\"']?\./([^\s\"'#]*)", queue.pop(), re.M):
+            folder = path.strip("/")
+            for name in (f"{folder}/action.yml".lstrip("/"), f"{folder}/action.yaml".lstrip("/")):
+                if name in r.fileset and name not in found:
+                    steps = "".join(re.split(r"^runs[ \t]*:", uncomment(r.text(name)), maxsplit=1, flags=re.M)[1:])
+                    found[name] = (folder or ".").join(ACTION_PATH.split(steps))
+                    queue.append(found[name])
+    return found
 
 
 def ci_commands(r: Repo) -> str:
-    """CI text plus the recipes and scripts it calls, without comments, labels and package installs."""
-    raw = "\n".join(uncomment(r.text(f)) for f in r.ci_files)
+    """CI text plus the actions, recipes and scripts it calls, without comments, labels and package installs."""
+    raw = "\n".join([*(uncomment(r.text(f)) for f in r.ci_files), *local_actions(r).values()])
     raw = "\n".join(x for x in raw.splitlines() if not LABEL.search(x))
     return without_installs(r.expand(without_installs(raw)))
 
