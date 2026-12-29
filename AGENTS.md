@@ -64,4 +64,5 @@ Each area's checks live in a file named after it: `verify.py`, `quality.py`, `gu
 ## Working agreement
 
 - Work on a branch and open a pull request. A human must review every change before it merges.
+- Read `docs/decisions.md` before undoing a choice that looks odd. Record new ones there, with the reason.
 - Say in the pull request how the change was verified and what AI tools were used.
