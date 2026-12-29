@@ -66,7 +66,7 @@ allowed until you press Y or A.
 |---|---|
 | `source` | Contents of tracked source and test files |
 | `docs` | README, CONTRIBUTING, agent instructions, policies, decision logs and PR templates |
-| `config` | CI workflows, Makefiles, justfiles, package manifests and shared AI agent settings |
+| `config` | CI workflows, the repo's own GitHub actions, Makefiles, justfiles, package manifests and shared AI agent settings |
 | `history` | The last 500 commits: messages, with any names and emails in them, author names, and which files changed |
 
 Checks that need something you refused are left out of the score. Files over 1 MB and symlinks are never

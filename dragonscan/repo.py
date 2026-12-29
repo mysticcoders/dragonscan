@@ -37,6 +37,7 @@ DECISION_LOGS = r"^(docs/(.*/)?)?(decisions|decision[-_]log|decision[-_]records|
 CONTRIBUTOR_FILES = r"(^|/)CONTRIBUTING\.\w+$|pull_request_template|merge_request_templates"
 CI_FILES = (r"^\.github/workflows/[^/]+\.ya?ml$|^\.gitlab-ci\.ya?ml$|^\.gitlab/.*\.ya?ml$|"
             r"^\.circleci/config\.ya?ml$|^azure-pipelines\.ya?ml$|^Jenkinsfile$|^bitbucket-pipelines\.yml$")
+ACTION_FILES = r"(^|/)action\.ya?ml$"
 RECIPE_FILES = r"(^|/)\.?(justfile|makefile)$|\.(mk|just)$"
 # Languages that let tests sit inside source files, and the line that starts one.
 INLINE_TESTS = {".rs": re.compile(r"(\s*)#\[(cfg\(test\)|(\w+::)*test\b)"), ".blood": re.compile(r'()test\s+(r#*)?"')}
@@ -62,7 +63,8 @@ SCOPES = {
     "docs": Scope("Docs and agent instructions", "README, CONTRIBUTING, AGENTS.md, CLAUDE.md and similar, policies, decision logs, PR templates. "
                   "Also asks git whether paths they mention are ignored.",
                   "Checks that commands and rules are written down and still accurate. The report can quote a line."),
-    "config": Scope("Build and CI configuration", "CI workflows, Makefiles, justfiles, package manifests and shared AI agent settings.",
+    "config": Scope("Build and CI configuration", "CI workflows, the repo's own GitHub actions, Makefiles, justfiles, package manifests and "
+                    "shared AI agent settings.",
                     "Looks for test, lint and pull request steps, and risky agent settings. They are read as text and never run."),
     "history": Scope("Recent git history", "The last 500 commits: messages, with any names and emails in them, author names, and which files changed.",
                      "Finds the files that change most, files only one person knows, and marks left by AI tools. Reports count people and don't name them."),
@@ -128,7 +130,7 @@ class Repo:
     def plan(self) -> dict[str, list[str]]:
         """The exact files each scope would let a scan read, worked out from names alone."""
         docs = self.match(rf"{AGENT_FILES}|{POLICY_FILES}|{CONTRIBUTOR_FILES}|{DECISION_LOGS}|^(README|CONTRIBUTING)(\.\w+)?$")
-        config = [f for f in self.match(f"{CI_FILES}|{RECIPE_FILES}|{BUILD_FILES}|{AGENT_SETTINGS}") if f not in set(docs)]
+        config = [f for f in self.match(f"{CI_FILES}|{ACTION_FILES}|{RECIPE_FILES}|{BUILD_FILES}|{AGENT_SETTINGS}") if f not in set(docs)]
         taken = {*docs, *config}
         return {"source": [f for f in self.code if f not in taken], "docs": docs, "config": config}
 
