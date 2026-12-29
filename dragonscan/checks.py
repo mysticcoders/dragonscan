@@ -15,6 +15,7 @@ from .quality import quality
 from .repo import BUILD_FILES, CONTRIBUTOR_FILES, DECISION_LOGS, INLINE_TESTS, POLICY_FILES, RECIPE_FILES, SCOPES, TASK, Repo, recipe_tool
 from .risks import Risk, knowledge_risk
 from .rubric import AREAS, Check
+from .taskfiles import MISE_SCRIPTS
 from .verify import ROOT_DOCS, verify
 
 # Scopes a check can't do without, then scopes that could turn a miss into a hit.
@@ -67,9 +68,9 @@ def inputs(r: Repo, name: str) -> tuple[Iterable[str], Iterable[str]]:
     def called(text: str) -> set[str]:
         """Scripts and task files that `text` relies on."""
         tools = {tool.split()[0] for tool, _ in TASK.findall(text)}
-        tasks = [f for f in r.match(RECIPE_FILES) if recipe_tool(f) in tools]
+        tasks = [f for f in r.match(RECIPE_FILES) if recipe_tool(f) in tools] + (r.match(MISE_SCRIPTS) if "mise" in tools else [])
         scripts = {t.rstrip("./-").removeprefix("./") for t in re.findall(r"[\w./-]+", text)} & r.fileset
-        return {*tasks, *(r.match(r"(^|/)package\.json$") if tools - {"make", "just"} else []), *scripts}
+        return {*tasks, *(r.match(r"(^|/)package\.json$") if tools - {"make", "just", "task", "mise"} else []), *scripts}
 
     if name == "Test command is documented":
         docs = r.agent_files + r.match(ROOT_DOCS)

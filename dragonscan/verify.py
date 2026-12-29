@@ -68,7 +68,7 @@ def static_types(r: Repo) -> tuple[float | None, str]:
 
 def verify(r: Repo) -> Iterator[Check]:
     A = "verify"
-    entry = r.match(r"(^|/)\.?(justfile|makefile)$|^Taskfile\.ya?ml$|^(gradlew|mvnw)$|^\.?mise\.toml$|"
+    entry = r.match(r"(^|/)\.?(justfile|makefile)$|^Taskfile(\.dist)?\.ya?ml$|^(gradlew|mvnw)$|^\.?mise\.toml$|"
                     r"^\.devcontainer/|^(bin|scripts?)/(setup|bootstrap)[^/]*$|^package\.json$|^(Cargo\.toml|go\.mod|pom\.xml|pyproject\.toml|(package|workspace)\.blood)$")
     yield Check(A, "Standard setup or build entry point", 6, float(bool(entry)),
                 f"Found {', '.join(entry[:4])}" if entry else "No task runner, build wrapper or setup script")
