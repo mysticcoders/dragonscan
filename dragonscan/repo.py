@@ -18,6 +18,8 @@ TYPED = {".ts", ".tsx", ".java", ".kt", ".swift", ".go", ".rs", ".cs", ".scala",
          ".h", ".hpp", ".m", ".blood"}
 SKIP = re.compile(r"(^|/)(node_modules|vendor|vendored|third_party|dist|build|generated|__generated__|Pods|"
                   r"\.venv|site-packages)/|\.min\.(js|css)$|\.(pb|g|generated)\.\w+$|_pb2\.py$|(^|/)(package|workspace)\.blood$", re.I)
+# Input for tests, not code anyone maintains. Go ignores these folders too. Names like "fixtures" also hold real code, so they stay in.
+TEST_DATA = re.compile(r"(^|/)testdata/", re.I)
 TEST = re.compile(r"(^|/)(tests?|__tests__|specs?|e2e|\w*Tests|androidTest|integrationTest)/|"
                   r"(^|/)test_[^/]+$|(^|/)tests?\.rs$|[._-](test|spec)\.\w+$|_test\.\w+$|_tests\.blood$|(Test|Tests|IT|Spec)\.(java|kt|swift|cs|scala)$")
 MAX_BYTES = 1_000_000
@@ -207,7 +209,7 @@ class Repo:
 
     @cached_property
     def code(self) -> list[str]:
-        return [f for f in self.files if PurePosixPath(f).suffix.lower() in CODE and not SKIP.search(f)]
+        return [f for f in self.files if PurePosixPath(f).suffix.lower() in CODE and not SKIP.search(f) and not TEST_DATA.search(f)]
 
     @cached_property
     def tests(self) -> list[str]:
