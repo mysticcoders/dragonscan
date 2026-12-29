@@ -2,7 +2,7 @@
 import re
 from collections.abc import Iterator
 
-from .commands import runs_lint, runs_tests, without_installs
+from .commands import runs_lint, runs_tests, without_installs, without_mentions
 from .repo import Repo, uncomment
 from .rubric import Check
 
@@ -31,10 +31,10 @@ def local_actions(r: Repo) -> dict[str, str]:
 
 
 def ci_commands(r: Repo) -> str:
-    """CI text plus the actions, recipes and scripts it calls, without comments, labels and package installs."""
+    """CI text plus the actions, recipes and scripts it calls, without comments, labels, printed messages and package installs."""
     raw = "\n".join([*(uncomment(r.text(f)) for f in r.ci_files), *local_actions(r).values()])
     raw = "\n".join(x for x in raw.splitlines() if not LABEL.search(x))
-    return without_installs(r.expand(without_installs(raw)))
+    return r.expand(without_mentions(without_installs(raw)))
 
 
 def pull_request_trigger(r: Repo) -> bool:

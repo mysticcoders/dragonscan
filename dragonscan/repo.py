@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePosixPath
 
+from .commands import without_installs, without_mentions
 from .taskfiles import MISE_CONFIG, MISE_SCRIPTS, TASKFILE, mise_commands, parse_mise, parse_mise_script, parse_taskfile
 
 CODE = {".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".java", ".kt", ".swift", ".go", ".rs",
@@ -333,7 +334,7 @@ class Repo:
         return uncomment("\n".join("\n".join(rule) for rule in rules.values()))
 
     def expand(self, text: str, depth: int = 4) -> str:
-        """Append the bodies of recipes and repo scripts that `text` invokes."""
+        """Append the bodies of recipes and repo scripts that `text` invokes, without what they only install, print or comment on."""
         seen, frontier, result = set(), text, text
         for _ in range(depth):
             added = ""
@@ -350,6 +351,7 @@ class Repo:
                         added += "\n" + uncomment(self.text(path))
             if not added:
                 break
+            added = without_mentions(without_installs(added))
             result, frontier = result + added, added
         return result
 
