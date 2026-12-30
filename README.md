@@ -39,7 +39,7 @@ updates it, and `uv tool uninstall dragonscan` removes it. If you used Homebrew,
 
 ## Use it inside your AI agent
 
-Your agent can run Dragonscan, explain the results and offer to help fix them.
+Your agent can run Dragonscan, double-check what it says is missing, explain the results and offer to help fix them.
 
 | Agent | Install | Run |
 |---|---|---|
@@ -53,8 +53,8 @@ tested in the command-line versions of all three. For the shorter `/dragonscan` 
 `~/.claude/skills/dragonscan/SKILL.md` instead of installing the plugin.
 
 The agent asks you what it may include, and still needs your approval to run the command, unless you've already allowed
-it. Dragonscan itself sends nothing by default, but the agent reads the report, so scores, file names and short quotes from
-your repo go to the company that runs your AI.
+it. Dragonscan itself sends nothing by default, but the agent reads the report and opens a few files, of the kinds you allow, to
+double-check it. So scores, file names and parts of those files go to the company that runs your AI.
 
 ## It asks first
 

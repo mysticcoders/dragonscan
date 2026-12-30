@@ -42,6 +42,17 @@ def test_every_field_it_reads_is_in_the_report(make, field):
     assert f"`{field}`" in SKILL and field in scan(Repo(make({"a.py": "x = 1\n"})))
 
 
+def test_the_double_check_stays_inside_what_the_user_allowed():
+    asked, checked = SKILL.split("## 1.")[1].split("## 2.")[0], SKILL.split("## 3.")[1].split("## 4.")[0]
+    assert "you'll open a few files, only of the kinds they allow" in " ".join(asked.split())
+    for rule in ("Open only the kinds of files they allowed", "Don't run the repository's code", "Never change the score", "name the file and line"):
+        assert rule in " ".join(checked.split())
+
+
+def test_the_ratio_it_reads_is_in_every_check(make):
+    assert "`ratio`" in SKILL and all(hasattr(c, "ratio") for c in scan(Repo(make({"a.py": "x = 1\n"})))["checks"])
+
+
 def test_plugin_files_agree():
     market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text("utf-8"))["plugins"][0]
     plugin = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text("utf-8"))
